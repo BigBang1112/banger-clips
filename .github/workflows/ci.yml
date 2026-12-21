@@ -38,7 +38,7 @@ jobs:
             Write-Error ("Line coverage is {0:N1}%, below the {1}% minimum." -f $line, $minimum)
             exit 1
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: coverage-${{ runner.os }}

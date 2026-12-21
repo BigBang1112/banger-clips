@@ -17,6 +17,14 @@ dotnet build BangerClips.slnx --no-restore
 dotnet run --project src/BangerClips.Web --no-build
 ```
 
+In VS Code, pick a configuration in **Run and Debug**:
+
+- **Web (VS Code browser)** opens the editor in VS Code's integrated browser.
+- **Web (Edge)** opens it in a separate Edge window.
+- **Desktop** publishes to `artifacts/desktop-debug` and starts the PhotinoX app.
+
+The web configurations run `dotnet watch` with hot reload at `http://127.0.0.1:5180`, attach the JavaScript debugger, and stop the server when the session ends. C# breakpoints in the WebAssembly app are not hit, because the Blazor Gateway dev host has no WebAssembly debug proxy.
+
 Publish the static site to `artifacts/web/wwwroot`. Serve that directory over HTTPS with `.wasm` files served as `application/wasm`. When hosting under a subpath, serve the app at the trailing-slash URL.
 
 ```sh
@@ -48,6 +56,7 @@ The TUnit browser integration tests use Playwright for .NET to check the publish
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web
 dotnet build tests/BangerClips.Web.Tests -c Release
-pwsh -File tests/BangerClips.Web.Tests/bin/Release/net11.0/playwright.ps1 install chromium --only-shell
 dotnet test --project tests/BangerClips.Web.Tests -c Release --no-build
 ```
+
+Locally, the tests use the installed Edge (Chrome outside Windows), so no browser download is needed. CI sets `CI` and uses the Chromium build pinned by Playwright, installed with `playwright.ps1 install chromium --only-shell`. Set `BANGERCLIPS_BROWSER_CHANNEL` to choose another installed browser, or to `bundled` to use the pinned build locally after installing it.

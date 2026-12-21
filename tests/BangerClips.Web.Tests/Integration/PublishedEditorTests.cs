@@ -52,10 +52,7 @@ public sealed class PublishedEditorTests
         await server.StartAsync(cancellationToken);
 
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new()
-        {
-            Channel = Environment.GetEnvironmentVariable("BANGERCLIPS_BROWSER_CHANNEL")
-        });
+        await using var browser = await playwright.Chromium.LaunchAsync(new() { Channel = BrowserChannel() });
         var page = await browser.NewPageAsync();
         var failedResponses = new ConcurrentQueue<string>();
         page.Response += (_, response) =>
@@ -82,4 +79,18 @@ public sealed class PublishedEditorTests
 
         await Assert.That(failedResponses).IsEmpty();
     }
+
+    /// <summary>
+    /// Chooses the browser. CI (where <c>CI</c> is set) uses the Chromium build pinned by Playwright, which
+    /// <c>playwright.ps1 install</c> downloads. Locally, the installed Edge (Chrome off Windows) is used, so no
+    /// download is needed. <c>BANGERCLIPS_BROWSER_CHANNEL</c> overrides both; <c>bundled</c> selects the pinned build.
+    /// </summary>
+    private static string? BrowserChannel() =>
+        Environment.GetEnvironmentVariable("BANGERCLIPS_BROWSER_CHANNEL") switch
+        {
+            "bundled" => null,
+            { Length: > 0 } channel => channel,
+            _ when !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")) => null,
+            _ => OperatingSystem.IsWindows() ? "msedge" : "chrome",
+        };
 }

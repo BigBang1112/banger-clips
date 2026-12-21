@@ -2,13 +2,56 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Web (Edge)",
-      "type": "msedge",
+      // dotnet watch with hot reload, then debugs JavaScript and TypeScript in VS Code's integrated browser.
+      // The Blazor Gateway dev host has no WebAssembly debug proxy, so C# breakpoints in the app are not hit.
+      "name": "Web (VS Code browser)",
+      "type": "node-terminal",
       "request": "launch",
-      "url": "http://127.0.0.1:5180/",
-      "webRoot": "${workspaceFolder}/src/BangerClips.Web/wwwroot",
-      "preLaunchTask": "run: web",
-      "postDebugTask": "stop: web"
+      "command": "dotnet watch",
+      "cwd": "${workspaceFolder}/src/BangerClips.Web",
+      "env": {
+        "DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER": "1",
+        "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1"
+      },
+      "serverReadyAction": {
+        "action": "startDebugging",
+        "pattern": "Now listening on:\\s+(?:\\u001b\\[[0-9;]*m)*(https?://[^\\s\\u001b]+)",
+        "config": {
+          "name": "VS Code browser",
+          "type": "editor-browser",
+          "request": "launch",
+          "url": "http://127.0.0.1:5180/",
+          "webRoot": "${workspaceFolder}/src/BangerClips.Web/wwwroot"
+        },
+        "killOnServerStop": true
+      },
+      "presentation": {
+        "group": "Web",
+        "order": 1
+      }
+    },
+    {
+      // dotnet watch with hot reload, then debugs JavaScript and TypeScript in a separate Edge window.
+      "name": "Web (Edge)",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "dotnet watch",
+      "cwd": "${workspaceFolder}/src/BangerClips.Web",
+      "env": {
+        "DOTNET_WATCH_SUPPRESS_LAUNCH_BROWSER": "1",
+        "DOTNET_WATCH_RESTART_ON_RUDE_EDIT": "1"
+      },
+      "serverReadyAction": {
+        "action": "debugWithEdge",
+        "pattern": "Now listening on:\\s+(?:\\u001b\\[[0-9;]*m)*(https?://[^\\s\\u001b]+)",
+        "uriFormat": "%s",
+        "webRoot": "${workspaceFolder}/src/BangerClips.Web/wwwroot",
+        "killOnServerStop": true
+      },
+      "presentation": {
+        "group": "Web",
+        "order": 2
+      }
     },
     {
       "name": "Desktop",
@@ -17,13 +60,21 @@
       "program": "${workspaceFolder}/artifacts/desktop-debug/BangerClips.Desktop.dll",
       "cwd": "${workspaceFolder}/artifacts/desktop-debug",
       "console": "internalConsole",
-      "preLaunchTask": "publish: desktop (debug)"
+      "preLaunchTask": "publish: desktop (debug)",
+      "presentation": {
+        "group": "Desktop",
+        "order": 1
+      }
     },
     {
       "name": "Attach to MCP server",
       "type": "coreclr",
       "request": "attach",
-      "processId": "${command:pickProcess}"
+      "processId": "${command:pickProcess}",
+      "presentation": {
+        "group": "Desktop",
+        "order": 2
+      }
     }
   ]
 }

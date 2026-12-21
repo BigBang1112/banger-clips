@@ -40,6 +40,23 @@
         "isDefault": true
       },
       "problemMatcher": []
+    },
+    {
+      "label": "publish: desktop (debug)",
+      "detail": "Publish BangerClips.Desktop with the bundled editor to artifacts/desktop-debug.",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "publish",
+        "src/BangerClips.Desktop",
+        "--configuration",
+        "Debug",
+        "--output",
+        "artifacts/desktop-debug",
+        "-p:RestoreLockedMode=true",
+        "-p:GenerateFullPaths=true"
+      ],
+      "problemMatcher": "$msCompile"
     }
   ]
 }
