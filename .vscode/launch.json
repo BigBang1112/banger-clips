@@ -2,7 +2,6 @@
   "version": "0.2.0",
   "configurations": [
     {
-      // dotnet watch with hot reload, then debugs JavaScript and TypeScript in VS Code's integrated browser.
       // The Blazor Gateway dev host has no WebAssembly debug proxy, so C# breakpoints in the app are not hit.
       "name": "Web (VS Code browser)",
       "type": "node-terminal",
@@ -31,7 +30,6 @@
       }
     },
     {
-      // dotnet watch with hot reload, then debugs JavaScript and TypeScript in a separate Edge window.
       "name": "Web (Edge)",
       "type": "node-terminal",
       "request": "launch",

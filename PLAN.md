@@ -58,6 +58,7 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - One handwritten C# type per file via `BannedSyntaxes.SourceLayout.txt`; a top-level entry point counts as the file's type.
   - File-scoped namespaces matching folders.
   - Whitespace verified with `dotnet format whitespace`.
+  - Comment only what the code can't say: why a choice was made, a constraint, or a workaround. No comments that restate the code, and no doc comments on self-explanatory members.
 - **Project rules**
   - `BangerClips.Core` stays AOT- and trim-compatible (`IsAotCompatible`).
   - `BangerClips.Mcp` bans `System.Console` (`Microsoft.CodeAnalysis.BannedApiAnalyzers`, `BannedSymbols.txt`) because stdout carries only MCP messages. Diagnostics go through logging, or stderr with a justified suppression.

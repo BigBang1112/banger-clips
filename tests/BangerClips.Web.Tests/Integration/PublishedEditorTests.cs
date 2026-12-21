@@ -80,11 +80,7 @@ public sealed class PublishedEditorTests
         await Assert.That(failedResponses).IsEmpty();
     }
 
-    /// <summary>
-    /// Chooses the browser. CI (where <c>CI</c> is set) uses the Chromium build pinned by Playwright, which
-    /// <c>playwright.ps1 install</c> downloads. Locally, the installed Edge (Chrome off Windows) is used, so no
-    /// download is needed. <c>BANGERCLIPS_BROWSER_CHANNEL</c> overrides both; <c>bundled</c> selects the pinned build.
-    /// </summary>
+    // CI uses the Chromium build pinned by Playwright; local runs use the installed browser so no download is needed.
     private static string? BrowserChannel() =>
         Environment.GetEnvironmentVariable("BANGERCLIPS_BROWSER_CHANNEL") switch
         {
