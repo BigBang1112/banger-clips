@@ -35,6 +35,7 @@ export class DesktopHost {
     readonly #pending = new Map<number, PendingRequest>();
     #nextId = 1;
     #agentHandler: AgentToolCall | undefined;
+    #updateListener: ((status: unknown) => void) | undefined;
 
     constructor(external: PhotinoExternal) {
         this.#external = external;
@@ -59,6 +60,11 @@ export class DesktopHost {
             return;
         }
         if (!isRecord(message) || typeof message.id !== "number") {
+            return;
+        }
+
+        if (message.kind === "updateStatus") {
+            this.#updateListener?.(message.result);
             return;
         }
 
@@ -109,6 +115,27 @@ export class DesktopHost {
 
     async setAgentAccess(enabled: boolean): Promise<void> {
         await this.#request("setAgentAccess", { enabled });
+    }
+
+    /** Hears every change to the update status; the editor reads the status with its generated serializer. */
+    watchUpdates(listener: ((status: unknown) => void) | undefined): void {
+        this.#updateListener = listener;
+    }
+
+    getUpdateStatus(): Promise<unknown> {
+        return this.#request("getUpdateStatus", {});
+    }
+
+    checkForUpdates(): Promise<unknown> {
+        return this.#request("checkForUpdates", {});
+    }
+
+    setUpdateChecks(enabled: boolean): Promise<unknown> {
+        return this.#request("setUpdateChecks", { enabled });
+    }
+
+    async restartToUpdate(): Promise<void> {
+        await this.#request("restartToUpdate", {});
     }
 
     async openFile(): Promise<OpenedFile | null> {

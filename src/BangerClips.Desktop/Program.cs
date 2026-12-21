@@ -4,10 +4,15 @@ using BangerClips.Desktop.Agents;
 using BangerClips.Desktop.Bridge;
 using BangerClips.Desktop.Ffmpeg;
 using BangerClips.Desktop.Files;
+using BangerClips.Desktop.Updates;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Photino.NET;
+using Velopack;
+
+// Velopack runs its install, update, and uninstall hooks here and exits for them, before anything else starts.
+VelopackApp.Build().Run();
 
 var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
 if (!File.Exists(Path.Combine(webRoot, "index.html")))
@@ -65,7 +70,9 @@ window.NavigationStarting += (_, navigation) =>
         navigation.Uri.GetLeftPart(UriPartial.Authority) != editorUri.GetLeftPart(UriPartial.Authority);
 };
 
-var bridge = new BridgeHost(new PhotinoShell(window), editorUri, grants, exports, runner);
+BridgeHost? bridge = null;
+var updates = new UpdateCoordinator(VelopackUpdater.Create(), UpdateSettings.Load(UpdateSettings.DefaultPath), () => bridge?.JobRunning == true);
+bridge = new BridgeHost(new PhotinoShell(window), editorUri, grants, exports, runner, updates);
 window.RegisterWebMessageReceivedHandler((_, message) => _ = bridge.HandleAsync(message.Message, message.Uri));
 
 using var agentLifetime = new CancellationTokenSource();
@@ -77,7 +84,21 @@ var agentPipe = Task.Run(async () =>
     }
 });
 
+// The startup check is the only request the app makes on its own; it is skipped when the user turned checks off.
+var updateCheck = Task.Run(() => updates.StartAsync(agentLifetime.Token));
+
 var exitCode = new PhotinoApplication().Run(window);
 await agentLifetime.CancelAsync();
 await agentPipe;
+try
+{
+    await updateCheck.WaitAsync(TimeSpan.FromSeconds(5));
+}
+catch (TimeoutException)
+{
+    // A download that won't stop is left behind; it is simply not installed.
+}
+
+// A downloaded update installs now that the window is closed, so it never replaces files under a running export.
+updates.ApplyOnExit();
 return exitCode;

@@ -6,6 +6,7 @@
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <PackageReference Include="PhotinoX" />
+    <PackageReference Include="Velopack" />
     <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
     <ProjectReference Include="../BangerClips.Web/BangerClips.Web.csproj" ReferenceOutputAssembly="false" Private="false" />
     <InternalsVisibleTo Include="BangerClips.Desktop.Tests" />

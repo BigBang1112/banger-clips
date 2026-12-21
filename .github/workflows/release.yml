@@ -1,0 +1,105 @@
+name: Release
+
+# A version tag, such as v1.2.0 or v1.3.0-beta.1, packs the desktop app with Velopack and uploads it to a draft
+# release, which a person publishes. Tags with a pre-release suffix become GitHub pre-releases, which installed copies
+# never update to.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    uses: ./.github/workflows/ci.yml
+
+  windows:
+    needs: verify
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: src/BangerClips.Web/package.json
+      - run: bun install --frozen-lockfile
+        working-directory: src/BangerClips.Web
+      - run: dotnet restore BangerClips.slnx --locked-mode
+      - run: dotnet tool restore
+      - name: Read the version from the tag
+        id: version
+        shell: pwsh
+        run: |
+          $version = "${{ github.ref_name }}".Substring(1)
+          if ($version -notmatch '^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$') {
+            Write-Error "The tag ${{ github.ref_name }} is not v followed by a semantic version."
+            exit 1
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "pre=$(if ($version.Contains('-')) { '--pre' } else { '' })" >> $env:GITHUB_OUTPUT
+      - run: >
+          dotnet publish src/BangerClips.Desktop --configuration Release --no-restore --output artifacts/desktop
+          -p:Version=${{ steps.version.outputs.version }}
+      # Deltas are built against the newest release on the same track; without one, users download the full package.
+      - name: Download the previous release
+        shell: pwsh
+        run: |
+          dotnet vpk download github --repoUrl $env:REPOSITORY_URL --token "${{ secrets.GITHUB_TOKEN }}" `
+            --outputDir artifacts/releases ${{ steps.version.outputs.pre }}
+          if ($LASTEXITCODE -ne 0) {
+            Write-Warning "No previous release was downloaded, so this release has no delta package."
+            "No previous release was downloaded, so this release has no delta package." >> $env:GITHUB_STEP_SUMMARY
+            $global:LASTEXITCODE = 0
+          }
+      - name: Pack
+        shell: pwsh
+        run: |
+          $notes = "release-notes/${{ steps.version.outputs.version }}.md"
+          if (-not (Test-Path $notes)) {
+            Write-Error "Write the release notes in $notes; installed copies show them before updating."
+            exit 1
+          }
+          dotnet vpk pack --packId BangerClips --packVersion ${{ steps.version.outputs.version }} `
+            --packDir artifacts/desktop --mainExe BangerClips.Desktop.exe --outputDir artifacts/releases `
+            --runtime win-x64 --framework net11-x64-asp,webview2 --releaseNotes $notes `
+            --packTitle BangerClips
+      # Installs the new setup into a temporary folder, starts the installed app, and closes it again.
+      - name: Smoke-test the installer
+        shell: pwsh
+        run: |
+          $root = Join-Path $env:RUNNER_TEMP "bangerclips-install"
+          $feed = New-Item -ItemType Directory -Force (Join-Path $env:RUNNER_TEMP "no-releases")
+          $env:BANGERCLIPS_UPDATE_SOURCE = $feed.FullName
+          & artifacts/releases/BangerClips-win-Setup.exe --silent --installto $root | Out-Null
+          if ($LASTEXITCODE -ne 0) { Write-Error "Setup failed ($LASTEXITCODE)."; exit 1 }
+          [xml]$manifest = Get-Content "$root/current/sq.version"
+          if ($manifest.package.metadata.version -ne "${{ steps.version.outputs.version }}") {
+            Write-Error "Setup installed $($manifest.package.metadata.version)."; exit 1
+          }
+          $app = Start-Process "$root/current/BangerClips.Desktop.exe" -PassThru
+          Start-Sleep -Seconds 15
+          if ($app.HasExited) { Write-Error "The installed app exited early ($($app.ExitCode))."; exit 1 }
+          [void]$app.CloseMainWindow()
+          if (-not $app.WaitForExit(30000)) { $app.Kill(); Write-Warning "The installed app did not close its window." }
+          & "$root/Update.exe" uninstall --silent | Out-Null
+      - uses: actions/attest-build-provenance@v4
+        with:
+          subject-path: |
+            artifacts/releases/*.nupkg
+            artifacts/releases/*.exe
+            artifacts/releases/*.zip
+      - name: Upload to a draft release
+        shell: pwsh
+        run: |
+          dotnet vpk upload github --repoUrl $env:REPOSITORY_URL --token "${{ secrets.GITHUB_TOKEN }}" `
+            --outputDir artifacts/releases --tag ${{ github.ref_name }} `
+            --releaseName "BangerClips ${{ steps.version.outputs.version }}" ${{ steps.version.outputs.pre }}

@@ -207,17 +207,21 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - Call `VelopackApp.Build().Run()` first in `Program.cs`, before the loopback server starts.
   - Skip update checks when the copy isn't installed, such as development builds and tests.
   - Keep the updater behind a small interface so view models can be tested with a fake.
+  - Velopack 1.2.161 behind `IAppUpdater`; `UpdateCoordinator` holds the rules (check, background download, install on exit, restart refused during a job) and pushes each status to the page, which keeps the one with the highest revision.
+  - `BANGERCLIPS_UPDATE_SOURCE` names a folder of packed releases to update from instead of GitHub, to try an update locally.
 - **Package contents**
   - The Windows installer installs the ASP.NET Core Runtime and WebView2 through Velopack's prerequisite support; switch to a self-contained publish if that proves unreliable.
   - Pinned FFmpeg executables; delta updates skip them unless an FFmpeg release ships.
   - `BangerClips.Mcp`, so the companion and editor always share one command contract.
-  - MCP clients register the companion at the install's stable path, which survives updates. The companion exits when the editor closes so updates can replace its files.
+  - MCP clients register the companion at the install's stable path (`%LOCALAPPDATA%\BangerClips\current\mcp`), which survives updates.
+  - The companion keeps running across app restarts, so the agent client keeps its connection. Velopack stops it before replacing the install's files, and the client starts it again; the smoke test confirmed a companion from the updated install reaches the updated app.
 - **Checking and installing**
   - Check at startup and on demand, with a setting to turn checks off.
   - The only network request the desktop app makes on its own.
   - Show the new version and release notes, download in the background, and install on restart or quit, never during an export.
 - **Releasing**
-  - Triggered by a version tag; each runtime publishes on its own runner and is smoke-tested.
+  - Triggered by a version tag; each runtime publishes on its own runner and is smoke-tested. Only Windows so far, since only a Windows FFmpeg build is bundled.
+  - Release notes live in `release-notes/<version>.md`; the workflow refuses a tag without them, since installed copies show them before updating.
   - Pack with `vpk` pinned in `dotnet-tools.json`, building deltas against the previous release.
   - Attest the packages and upload them to a draft release that a person publishes.
   - One channel per runtime; pre-releases stay off the stable channel.
@@ -248,7 +252,7 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 - **Coverage**
   - Cobertura line coverage with `coverage.config`; reports from `dotnet-reportgenerator-globaltool` pinned in `dotnet-tools.json`.
   - CI verifies formatting (`dotnet format whitespace`), locked restores, and at least 75% line coverage across the tested .NET assemblies.
-  - Core and Desktop are covered, merged into one report; add `BangerClips.Mcp` once its logic and tests land.
+  - Core, Desktop, and Mcp are covered, merged into one report.
 - **Browser tests** [Playwright for .NET](https://playwright.dev/dotnet/docs/library)
   - TUnit with Playwright for .NET against the published app in CI.
   - Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation.

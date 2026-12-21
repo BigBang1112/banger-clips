@@ -25,6 +25,10 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
         }
     }
 
+    // Blazor follows the script's error message with its stack, which means nothing to the user who reads it.
+    private static string Describe(JSException exception) =>
+        exception.Message.Split('\n', 2)[0];
+
     private async ValueTask<T> CallAsync<T>(string identifier, params object?[] arguments)
     {
         var editor = await GetModuleAsync();
@@ -34,7 +38,7 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
         }
         catch (JSException exception)
         {
-            throw new EditorInteropException(exception.Message, exception);
+            throw new EditorInteropException(Describe(exception), exception);
         }
     }
 
@@ -47,7 +51,7 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
         }
         catch (JSException exception)
         {
-            throw new EditorInteropException(exception.Message, exception);
+            throw new EditorInteropException(Describe(exception), exception);
         }
     }
 
@@ -123,6 +127,22 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
         CallAsync("enableAgentTools", toolsJson, handler);
 
     public ValueTask DisableAgentToolsAsync() => CallAsync("disableAgentTools");
+
+    /// <returns>The update status, or <see langword="null"/> outside the desktop app.</returns>
+    public ValueTask<UpdateStatus?> GetUpdateStatusAsync() => CallAsync<UpdateStatus?>("getUpdateStatus");
+
+    /// <summary>Calls <paramref name="listener"/>'s <c>OnUpdateStatus</c> whenever the status changes, until disposed.</summary>
+    public ValueTask<IJSObjectReference> WatchUpdatesAsync<TListener>(DotNetObjectReference<TListener> listener)
+        where TListener : class =>
+        CallAsync<IJSObjectReference>("watchUpdates", listener);
+
+    /// <summary>Starts a check, which downloads what it finds; the status changes report how it goes.</summary>
+    public ValueTask<UpdateStatus> CheckForUpdatesAsync() => CallAsync<UpdateStatus>("checkForUpdates");
+
+    public ValueTask<UpdateStatus> SetUpdateChecksAsync(bool enabled) => CallAsync<UpdateStatus>("setUpdateChecks", enabled);
+
+    /// <summary>Quits and installs the downloaded update; refused while an export runs.</summary>
+    public ValueTask RestartToUpdateAsync() => CallAsync("restartToUpdate");
 
     public ValueTask PlayPreviewAsync(ElementReference video, long fromMilliseconds, long toMilliseconds) =>
         CallAsync("playPreview", video, fromMilliseconds, toMilliseconds);

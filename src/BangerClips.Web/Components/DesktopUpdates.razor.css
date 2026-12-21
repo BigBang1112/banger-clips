@@ -1,0 +1,23 @@
+.desktop-updates {
+    display: grid;
+    gap: 0.5rem;
+    margin: 1rem 0;
+}
+
+    .desktop-updates p {
+        margin: 0;
+    }
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.notes {
+    white-space: pre-wrap;
+}
+
+.muted {
+    color: var(--color-text-muted);
+}

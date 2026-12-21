@@ -12,6 +12,7 @@
                        aria-pressed="@(folderSelected ? "true" : "false")">Clean up folder</ReuButton>
         </div>
         <AgentAccess />
+        <DesktopUpdates />
         @* Both stay mounted, so a folder keeps being analyzed while a single clip is trimmed. *@
         <div hidden="@folderSelected">
             <TrimVideo />

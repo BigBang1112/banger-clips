@@ -21,6 +21,9 @@ internal sealed record BridgeMessage(
     public static BridgeMessage AgentCall(int id, string tool, JsonElement arguments) =>
         new("agentCall", id, Tool: tool, Arguments: arguments);
 
+    /// <summary>The update status, sent whenever it changes; it answers no request, so its ID is 0.</summary>
+    public static BridgeMessage Update(JsonElement status) => new("updateStatus", 0, Result: status);
+
     public static BridgeMessage Progress(int id, TimeSpan written) =>
         new("progress", id, OutputMicroseconds: written.TotalMicroseconds);
 }

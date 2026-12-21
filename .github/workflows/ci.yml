@@ -3,6 +3,7 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
 
 permissions:
   contents: read
@@ -34,6 +35,10 @@ jobs:
       - run: >
           dotnet test --project tests/BangerClips.Desktop.Tests --configuration Release --no-build
           --coverage --coverage-output-format cobertura --coverage-output desktop.cobertura.xml
+          --coverage-settings tests/coverage.config --results-directory TestResults
+      - run: >
+          dotnet test --project tests/BangerClips.Mcp.Tests --configuration Release --no-build
+          --coverage --coverage-output-format cobertura --coverage-output mcp.cobertura.xml
           --coverage-settings tests/coverage.config --results-directory TestResults
       - run: >
           dotnet tool run reportgenerator -reports:"TestResults/*.cobertura.xml"

@@ -4,6 +4,7 @@ using System.Text.Json;
 using BangerClips.Core.Agents;
 using BangerClips.Core.Jobs;
 using BangerClips.Desktop.Files;
+using BangerClips.Desktop.Updates;
 
 namespace BangerClips.Desktop.Bridge;
 
@@ -16,7 +17,8 @@ internal sealed class BridgeHost(
     Uri appOrigin,
     FileGrants grants,
     ExportStore exports,
-    IFfmpegJobRunner runner)
+    IFfmpegJobRunner runner,
+    UpdateCoordinator? updates = null)
 {
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
 
@@ -26,6 +28,7 @@ internal sealed class BridgeHost(
     private static readonly JsonElement Acknowledged = JsonSerializer.SerializeToElement(true, BridgeJsonContext.Default.Boolean);
 
     private readonly Lock sync = new();
+    private int updatesWatched;
     private CancellationTokenSource? runningJob;
     private DestinationFolder? destination;
     private readonly ConcurrentDictionary<int, TaskCompletionSource<AgentToolResult>> agentCalls = new();
@@ -34,6 +37,30 @@ internal sealed class BridgeHost(
 
     /// <summary>Whether the user turned on agent access in the editor page.</summary>
     public bool AgentAccess => agentAccess;
+
+    /// <summary>Whether an FFmpeg job, such as an export, is running.</summary>
+    public bool JobRunning
+    {
+        get
+        {
+            lock (sync)
+            {
+                return runningJob is not null;
+            }
+        }
+    }
+
+    private JsonElement WatchUpdates()
+    {
+        // The startup check begins before the window exists, and sending to a WebView that isn't there yet blocks;
+        // once the page has asked for the status, it is there to hear the changes.
+        if (Interlocked.Exchange(ref updatesWatched, 1) == 0)
+        {
+            Updates.Changed += status => _ = SendAsync(BridgeMessage.Update(Serialize(status)));
+        }
+
+        return Serialize(Updates.Status);
+    }
 
     /// <summary>
     /// Runs a tool call from the MCP companion in the editor page. The host refuses it while access is off; the page
@@ -132,6 +159,18 @@ internal sealed class BridgeHost(
                 return await PickDestinationAsync();
             case "saveOutputTo":
                 return await SaveOutputToAsync(request);
+            case "getUpdateStatus":
+                return WatchUpdates();
+            case "checkForUpdates":
+                // The page follows the check through the status messages, so it doesn't wait for the download.
+                _ = Updates.CheckAsync(CancellationToken.None);
+                return Serialize(Updates.Status);
+            case "setUpdateChecks":
+                Updates.SetChecksEnabled(Read(request, BridgeJsonContext.Default.UpdateChecksPayload).Enabled);
+                return Serialize(Updates.Status);
+            case "restartToUpdate":
+                Updates.RestartToUpdate();
+                return Acknowledged;
             case "setAgentAccess":
                 agentAccess = Read(request, BridgeJsonContext.Default.AgentAccessPayload).Enabled;
                 return Acknowledged;
@@ -147,6 +186,11 @@ internal sealed class BridgeHost(
                 throw new NotSupportedException($"The desktop host does not handle '{request.Type}'.");
         }
     }
+
+    private UpdateCoordinator Updates => updates ?? throw new NotSupportedException("This copy of BangerClips doesn't update itself.");
+
+    private static JsonElement Serialize(UpdateStatus status) =>
+        JsonSerializer.SerializeToElement(status, BridgeJsonContext.Default.UpdateStatus);
 
     private static T Read<T>(BridgeRequest request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) =>
         request.Payload.Deserialize(typeInfo) ?? throw new ArgumentException($"'{request.Type}' needs a payload.");

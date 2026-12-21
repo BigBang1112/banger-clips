@@ -5,7 +5,7 @@ import type { FileSource, FileState } from "./files";
 import * as folders from "./folders";
 import type { SaveDestination, ScannedFolder } from "./folders";
 import * as runner from "./ffmpeg-runner";
-import { expectDotNetObject, expectElement, expectNumber, expectString, parseJob } from "./interop";
+import { expectBoolean, expectDotNetObject, expectElement, expectNumber, expectString, parseJob } from "./interop";
 import type { DotNetObject, JobOutcome, RuntimeInfo } from "./interop";
 
 // In the desktop app, files come from native dialogs and FFmpeg runs natively; dropped browser files have no path
@@ -90,6 +90,39 @@ export function enableAgentTools(toolsJson: unknown, handler: unknown): Promise<
 
 export function disableAgentTools(): Promise<void> {
     return agents.disableAgentTools();
+}
+
+function requireDesktop(): NonNullable<typeof desktopHost> {
+    if (desktopHost === undefined) {
+        throw new Error("Only the desktop app updates itself.");
+    }
+    return desktopHost;
+}
+
+/** @returns The update status, or null outside the desktop app, which has nothing to update. */
+export function getUpdateStatus(): Promise<unknown> {
+    return desktopHost === undefined ? Promise.resolve(null) : desktopHost.getUpdateStatus();
+}
+
+export function watchUpdates(listener: unknown): FileSource {
+    const dotNetListener = expectDotNetObject(listener, "listener");
+    const host = requireDesktop();
+    host.watchUpdates(status => {
+        void dotNetListener.invokeMethodAsync("OnUpdateStatus", status);
+    });
+    return { dispose: () => { host.watchUpdates(undefined); } };
+}
+
+export function checkForUpdates(): Promise<unknown> {
+    return requireDesktop().checkForUpdates();
+}
+
+export function setUpdateChecks(enabled: unknown): Promise<unknown> {
+    return requireDesktop().setUpdateChecks(expectBoolean(enabled, "enabled"));
+}
+
+export function restartToUpdate(): Promise<void> {
+    return requireDesktop().restartToUpdate();
 }
 
 export function runJob(job: unknown, inputFileId: unknown, progress: unknown): Promise<JobOutcome> {

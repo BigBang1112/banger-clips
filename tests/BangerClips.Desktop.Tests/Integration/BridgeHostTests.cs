@@ -7,6 +7,7 @@ using BangerClips.Desktop.Bridge;
 using BangerClips.Desktop.Ffmpeg;
 using BangerClips.Desktop.Files;
 using BangerClips.Desktop.Tests.Support;
+using BangerClips.Desktop.Updates;
 using TUnit.Assertions.Enums;
 
 namespace BangerClips.Desktop.Tests.Integration;
@@ -92,6 +93,83 @@ public sealed class BridgeHostTests
 
         await Assert.That(shell.ResponseTo(1).GetProperty("result").GetProperty("status").GetString()).IsEqualTo("cancelled");
         await Assert.That(shell.ResponseTo(2).GetProperty("ok").GetBoolean()).IsTrue();
+    }
+
+    [Test]
+    public async Task UpdateStatusReachesThePageAndRestartWaitsForTheRunningExport(CancellationToken cancellationToken)
+    {
+        var shell = new FakeShell();
+        var grants = new FileGrants();
+        using var exports = new ExportStore();
+        using var runner = new NativeJobRunner(FfmpegTools.Bundled, grants, exports);
+        var settingsFolder = Directory.CreateTempSubdirectory("bangerclips-settings-");
+        var updater = new FakeUpdater { Release = new AvailableUpdate("1.1.0", "Notes", IsDelta: true) };
+        BridgeHost? bridge = null;
+        var updates = new UpdateCoordinator(
+            updater, UpdateSettings.Load(Path.Combine(settingsFolder.FullName, "settings.json")), () => bridge!.JobRunning);
+        bridge = new BridgeHost(shell, AppOrigin, grants, exports, runner, updates);
+        try
+        {
+            await bridge.HandleAsync(Request(1, "getUpdateStatus", new { }), AppOrigin);
+            await Assert.That(shell.ResponseTo(1).GetProperty("result").GetProperty("state").GetString()).IsEqualTo("idle");
+
+            await bridge.HandleAsync(Request(2, "checkForUpdates", new { }), AppOrigin);
+            while (updates.Status.State != UpdateState.Ready)
+            {
+                await Task.Delay(10, cancellationToken);
+            }
+
+            var pushed = shell.Sent.Last(message => message.GetProperty("kind").GetString() == "updateStatus")
+                .GetProperty("result");
+            await Assert.That(pushed.GetProperty("state").GetString()).IsEqualTo("ready");
+            await Assert.That(pushed.GetProperty("update").GetProperty("version").GetString()).IsEqualTo("1.1.0");
+            await Assert.That(pushed.GetProperty("update").GetProperty("isDelta").GetBoolean()).IsTrue();
+
+            var endless = new FfmpegJob(FfmpegTool.Ffmpeg,
+            [
+                JobArgument.Literal("-re"), JobArgument.Literal("-stream_loop"), JobArgument.Literal("-1"),
+                JobArgument.Literal("-i"), JobArgument.Input(),
+                JobArgument.Literal("-f"), JobArgument.Literal("null"), JobArgument.FileOutput("discard.null")
+            ]);
+            var job = JsonDocument.Parse(JobJson(endless)).RootElement;
+            var running = bridge.HandleAsync(
+                Request(3, "runJob", new { job, inputFileId = grants.Grant(Fixtures.Sample).Id }), AppOrigin);
+            await shell.WaitForProgressAsync(cancellationToken);
+
+            await bridge.HandleAsync(Request(4, "restartToUpdate", new { }), AppOrigin);
+            var refused = shell.ResponseTo(4);
+            await Assert.That(refused.GetProperty("ok").GetBoolean()).IsFalse();
+            await Assert.That(refused.GetProperty("error").GetString()).StartsWith("An export is running.");
+            await Assert.That(updater.Restarted).IsNull();
+
+            await bridge.HandleAsync(Request(5, "cancelJob", new { }), AppOrigin);
+            await running.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken);
+            await bridge.HandleAsync(Request(6, "restartToUpdate", new { }), AppOrigin);
+            await Assert.That(shell.ResponseTo(6).GetProperty("ok").GetBoolean()).IsTrue();
+            await Assert.That(updater.Restarted?.Version).IsEqualTo("1.1.0");
+
+            await bridge.HandleAsync(Request(7, "setUpdateChecks", new { enabled = false }), AppOrigin);
+            await Assert.That(shell.ResponseTo(7).GetProperty("result").GetProperty("checksEnabled").GetBoolean()).IsFalse();
+        }
+        finally
+        {
+            settingsFolder.Delete(recursive: true);
+        }
+    }
+
+    [Test]
+    public async Task UpdateRequestsFailWhenTheAppDoesNotUpdateItself()
+    {
+        var shell = new FakeShell();
+        var grants = new FileGrants();
+        using var exports = new ExportStore();
+        using var runner = new NativeJobRunner(FfmpegTools.Bundled, grants, exports);
+        var bridge = new BridgeHost(shell, AppOrigin, grants, exports, runner);
+
+        await bridge.HandleAsync(Request(1, "checkForUpdates", new { }), AppOrigin);
+
+        await Assert.That(shell.ResponseTo(1).GetProperty("error").GetString())
+            .IsEqualTo("This copy of BangerClips doesn't update itself.");
     }
 
     [Test]

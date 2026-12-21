@@ -1,0 +1,137 @@
+@using BangerClips.Web.Interop
+@implements IAsyncDisposable
+@inject EditorModule Editor
+
+@if (status is not null)
+{
+    <section class="desktop-updates" aria-label="Updates">
+        @if (status.State == "notInstalled")
+        {
+            <p class="muted">This copy of BangerClips isn't installed, so it doesn't update itself.</p>
+        }
+        else
+        {
+            <p>
+                BangerClips @status.CurrentVersion
+                <span role="status">@Describe(status)</span>
+            </p>
+            <div class="actions">
+                <ReuButton OnClick="CheckAsync" Disabled="@(status.IsBusy || status.State == "ready")">Check for updates</ReuButton>
+                @if (status is { State: "ready", Update: { } ready })
+                {
+                    <ReuButton Variant="ReuButtonVariant.Blue" OnClick="RestartAsync">Restart to update to @ready.Version</ReuButton>
+                }
+            </div>
+            <ReuCheckbox IsChecked="status.ChecksEnabled" IsCheckedChanged="SetChecksAsync">Check for updates when BangerClips starts</ReuCheckbox>
+            @if (status.Update is { NotesMarkdown: { Length: > 0 } notes } update)
+            {
+                <details>
+                    <summary>What's new in @update.Version</summary>
+                    @* Shown as plain text: the notes come from the release feed and are never rendered as markup. *@
+                    <p class="notes">@notes</p>
+                </details>
+            }
+        }
+        @if (problem is not null)
+        {
+            <p role="alert">@problem</p>
+        }
+    </section>
+}
+
+@code {
+    private UpdateStatus? status;
+    private DotNetObjectReference<DesktopUpdates>? listener;
+    private IJSObjectReference? watch;
+    private string? problem;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender)
+        {
+            return;
+        }
+
+        try
+        {
+            if (!(await Editor.DescribeRuntimeAsync()).IsNative)
+            {
+                return;
+            }
+
+            // Listening starts before the first read, so no change between the two is missed.
+            listener = DotNetObjectReference.Create(this);
+            watch = await Editor.WatchUpdatesAsync(listener);
+            Apply(await Editor.GetUpdateStatusAsync());
+            StateHasChanged();
+        }
+        catch (EditorInteropException exception)
+        {
+            problem = $"The update status could not be read: {exception.Message}";
+            StateHasChanged();
+        }
+    }
+
+    [JSInvokable]
+    public Task OnUpdateStatus(UpdateStatus next)
+    {
+        Apply(next);
+        return InvokeAsync(StateHasChanged);
+    }
+
+    private void Apply(UpdateStatus? next)
+    {
+        if (next is not null && (status is null || next.Revision >= status.Revision))
+        {
+            status = next;
+        }
+    }
+
+    private static string Describe(UpdateStatus status) => status switch
+    {
+        { State: "checking" } => "Checking for updates…",
+        { State: "upToDate" } => "is up to date.",
+        { State: "downloading", Update: { } update } =>
+            $"Downloading {(update.IsDelta ? "the changes for " : "")}version {update.Version}… {status.Percent ?? 0}%",
+        { State: "ready", Update: { } update } => $"Version {update.Version} is ready. It installs when you close BangerClips.",
+        { State: "failed" } => status.Problem ?? "The update check failed.",
+        _ => "",
+    };
+
+    private Task CheckAsync() => ChangeAsync(async () => Apply(await Editor.CheckForUpdatesAsync()), "check for updates");
+
+    private Task SetChecksAsync(bool enabled) =>
+        ChangeAsync(async () => Apply(await Editor.SetUpdateChecksAsync(enabled)), "change the update setting");
+
+    private Task RestartAsync() => ChangeAsync(() => Editor.RestartToUpdateAsync().AsTask(), "restart");
+
+    private async Task ChangeAsync(Func<Task> change, string action)
+    {
+        problem = null;
+        try
+        {
+            await change();
+        }
+        catch (EditorInteropException exception)
+        {
+            problem = $"BangerClips couldn't {action}: {exception.Message}";
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        try
+        {
+            if (watch is not null)
+            {
+                await watch.InvokeVoidAsync("dispose");
+                await watch.DisposeAsync();
+            }
+        }
+        catch (JSDisconnectedException)
+        {
+        }
+
+        listener?.Dispose();
+    }
+}

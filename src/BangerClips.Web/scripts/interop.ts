@@ -65,6 +65,13 @@ export function expectString(value: unknown, name: string): string {
     return value;
 }
 
+export function expectBoolean(value: unknown, name: string): boolean {
+    if (typeof value !== "boolean") {
+        throw new TypeError(`${name} must be a boolean.`);
+    }
+    return value;
+}
+
 export function expectNumber(value: unknown, name: string): number {
     if (typeof value !== "number" || !Number.isFinite(value)) {
         throw new TypeError(`${name} must be a finite number.`);
