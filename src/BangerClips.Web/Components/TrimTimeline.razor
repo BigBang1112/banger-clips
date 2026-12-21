@@ -1,25 +1,57 @@
 @using BangerClips.Core
 @using BangerClips.Web.Interop
+@implements IAsyncDisposable
 @inject EditorModule Editor
 
-@* Two native range inputs on one track: each handle keeps the browser's keyboard support (arrows step one frame,
-   Page Up and Page Down jump, Home and End go to the ends) and its slider semantics for screen readers. *@
 <div class="timeline" style="--start: @Percent(Start); --end: @Percent(End); --kept-from: @Percent(KeptFrom ?? Start)">
-    <div class="timeline-track" aria-hidden="true">
-        <div class="timeline-early"></div>
-        <div class="timeline-kept"></div>
+    <div class="timeline-summary">
+        <span>Keeping <strong>@Timestamps.Format(End - Start)</strong> of @Timestamps.Format(Duration)</span>
+        <span>Preview at <strong @ref="clock">0:00.000</strong></span>
     </div>
-    <input type="range" class="timeline-handle" aria-label="Start" @ref="startInput"
-           min="0" max="@Duration" step="@Step" value="@Start" aria-valuetext="@Timestamps.Format(Start)"
-           disabled="@Disabled" @oninput="args => MoveStartAsync(args)" />
-    <input type="range" class="timeline-handle" aria-label="End" @ref="endInput"
-           min="0" max="@Duration" step="@Step" value="@End" aria-valuetext="@Timestamps.Format(End)"
-           disabled="@Disabled" @oninput="args => MoveEndAsync(args)" />
+    @* Two native range inputs on one track: each handle keeps the browser's keyboard support (arrows step one frame,
+       Page Up and Page Down jump, Home and End go to the ends) and its slider semantics for screen readers. Seeking by
+       pressing the track is a pointer shortcut; the preview's own controls do the same from the keyboard. *@
+    <div class="timeline-strip">
+        <div class="timeline-track" aria-hidden="true" @ref="track">
+            <canvas class="timeline-film" @ref="canvas"></canvas>
+            <div class="timeline-cut timeline-cut-start"></div>
+            <div class="timeline-cut timeline-cut-end"></div>
+            <div class="timeline-early"></div>
+            <div class="timeline-kept"></div>
+            <div class="timeline-playhead" @ref="playhead"></div>
+        </div>
+        <input type="range" class="timeline-handle timeline-handle-start" aria-label="Start" @ref="startInput"
+               min="0" max="@Duration" step="@Step" value="@Start" aria-valuetext="@Timestamps.Format(Start)"
+               disabled="@Disabled" @oninput="args => MoveStartAsync(args)" />
+        <input type="range" class="timeline-handle timeline-handle-end" aria-label="End" @ref="endInput"
+               min="0" max="@Duration" step="@Step" value="@End" aria-valuetext="@Timestamps.Format(End)"
+               disabled="@Disabled" @oninput="args => MoveEndAsync(args)" />
+    </div>
+    <div class="timeline-scale" aria-hidden="true">
+        @for (var quarter = 0; quarter <= 4; quarter++)
+        {
+            <span>@Timestamps.Format(Duration * quarter / 4)</span>
+        }
+    </div>
 </div>
 
 @code {
+    private ElementReference track;
+    private ElementReference canvas;
+    private ElementReference playhead;
+    private ElementReference clock;
     private ElementReference startInput;
     private ElementReference endInput;
+    private IJSObjectReference? link;
+    private bool disposed;
+
+    /// <summary>The preview the timeline follows and seeks.</summary>
+    [Parameter, EditorRequired]
+    public ElementReference Video { get; set; }
+
+    /// <summary>The clip whose frames the track shows. Give the component a key per clip, as it is read once.</summary>
+    [Parameter, EditorRequired]
+    public string FileId { get; set; } = string.Empty;
 
     [Parameter, EditorRequired]
     public long Duration { get; set; }
@@ -46,6 +78,54 @@
 
     [Parameter]
     public EventCallback<long> EndChanged { get; set; }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!firstRender || Duration <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            link = await Editor.AttachTimelineAsync(track, canvas, playhead, clock, Video, FileId, Duration);
+        }
+        catch (EditorInteropException)
+        {
+            // The clip was closed meanwhile; without the link the handles still set the range.
+            return;
+        }
+
+        if (disposed)
+        {
+            await UnlinkAsync();
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        disposed = true;
+        await UnlinkAsync();
+    }
+
+    private async ValueTask UnlinkAsync()
+    {
+        if (link is not { } attached)
+        {
+            return;
+        }
+
+        link = null;
+        try
+        {
+            await attached.InvokeVoidAsync("dispose");
+            await attached.DisposeAsync();
+        }
+        catch (JSException)
+        {
+            // The page is going away, so its listeners go with it.
+        }
+    }
 
     private async Task MoveStartAsync(ChangeEventArgs args)
     {

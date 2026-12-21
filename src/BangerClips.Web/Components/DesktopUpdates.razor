@@ -5,9 +5,10 @@
 @if (status is not null)
 {
     <section class="desktop-updates" aria-label="Updates">
+        <h2>Updates</h2>
         @if (status.State == "notInstalled")
         {
-            <p class="muted">This copy of BangerClips isn't installed, so it doesn't update itself.</p>
+            <p class="app-note">This copy of BangerClips isn't installed, so it doesn't update itself.</p>
         }
         else
         {
@@ -15,14 +16,14 @@
                 BangerClips @status.CurrentVersion
                 <span role="status">@Describe(status)</span>
             </p>
-            <div class="actions">
+            <div class="app-actions">
                 <ReuButton OnClick="CheckAsync" Disabled="@(status.IsBusy || status.State == "ready")">Check for updates</ReuButton>
                 @if (status is { State: "ready", Update: { } ready })
                 {
                     <ReuButton Variant="ReuButtonVariant.Blue" OnClick="RestartAsync">Restart to update to @ready.Version</ReuButton>
                 }
             </div>
-            <ReuCheckbox IsChecked="status.ChecksEnabled" IsCheckedChanged="SetChecksAsync">Check for updates when BangerClips starts</ReuCheckbox>
+            <ReuCheckbox Size="24" IsChecked="status.ChecksEnabled" IsCheckedChanged="SetChecksAsync">Check for updates when BangerClips starts</ReuCheckbox>
             @if (status.Update is { NotesMarkdown: { Length: > 0 } notes } update)
             {
                 <details>
@@ -41,6 +42,11 @@
 
 @code {
     private UpdateStatus? status;
+
+    /// <summary>Tells whether an update is downloaded and waiting for a restart.</summary>
+    [Parameter]
+    public EventCallback<bool> ReadyChanged { get; set; }
+
     private DotNetObjectReference<DesktopUpdates>? listener;
     private IJSObjectReference? watch;
     private string? problem;
@@ -62,7 +68,7 @@
             // Listening starts before the first read, so no change between the two is missed.
             listener = DotNetObjectReference.Create(this);
             watch = await Editor.WatchUpdatesAsync(listener);
-            Apply(await Editor.GetUpdateStatusAsync());
+            await ApplyAsync(await Editor.GetUpdateStatusAsync());
             StateHasChanged();
         }
         catch (EditorInteropException exception)
@@ -73,17 +79,18 @@
     }
 
     [JSInvokable]
-    public Task OnUpdateStatus(UpdateStatus next)
+    public async Task OnUpdateStatus(UpdateStatus next)
     {
-        Apply(next);
-        return InvokeAsync(StateHasChanged);
+        await ApplyAsync(next);
+        StateHasChanged();
     }
 
-    private void Apply(UpdateStatus? next)
+    private async Task ApplyAsync(UpdateStatus? next)
     {
         if (next is not null && (status is null || next.Revision >= status.Revision))
         {
             status = next;
+            await ReadyChanged.InvokeAsync(status.State == "ready");
         }
     }
 
@@ -98,10 +105,10 @@
         _ => "",
     };
 
-    private Task CheckAsync() => ChangeAsync(async () => Apply(await Editor.CheckForUpdatesAsync()), "check for updates");
+    private Task CheckAsync() => ChangeAsync(async () => await ApplyAsync(await Editor.CheckForUpdatesAsync()), "check for updates");
 
     private Task SetChecksAsync(bool enabled) =>
-        ChangeAsync(async () => Apply(await Editor.SetUpdateChecksAsync(enabled)), "change the update setting");
+        ChangeAsync(async () => await ApplyAsync(await Editor.SetUpdateChecksAsync(enabled)), "change the update setting");
 
     private Task RestartAsync() => ChangeAsync(() => Editor.RestartToUpdateAsync().AsTask(), "restart");
 

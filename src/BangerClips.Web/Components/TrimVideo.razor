@@ -13,120 +13,55 @@
 @inject EditorAgent Agent
 @inject IFfmpegJobRunner Runner
 
-<section class="trim" aria-labelledby="trim-heading">
-    <h2 id="trim-heading">Trim video</h2>
+<section class="trim" aria-labelledby="trim-heading" @ref="dropZone">
+    <h2 id="trim-heading" class="app-hidden">Trim video</h2>
+    <input type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" hidden @ref="fileInput"
+           aria-label="Video file" data-testid="video-input" />
 
-    <div class="drop-zone" @ref="dropZone">
-        <input type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" hidden @ref="fileInput"
-               aria-label="Video file" data-testid="video-input" />
-        <ReuButton OnClick="OpenPickerAsync" Disabled="@Busy">Open video</ReuButton>
-        <span class="drop-note">@(runtime?.IsNative == true ? "The clip stays on this device." : "or drop a clip here. It stays on this device.")</span>
-    </div>
-
-    <div class="preview" hidden="@(file is null)">
-        <video controls preload="metadata" @ref="video" aria-label="Preview"></video>
-    </div>
-
-    @if (file is not null)
+    @if (file is null)
     {
-        <p class="file-name">@file.Name <span class="muted">(@ByteSizes.Format(file.Size))</span></p>
-    }
-
-    @if (probe is not null)
-    {
-        <dl class="details" aria-label="Video details">
-            <dt>Duration</dt>
-            <dd data-testid="duration">@Timestamps.Format(probe.DurationMilliseconds)</dd>
-            <dt>Streams</dt>
-            <dd>@string.Join(", ", probe.Streams.Select(DescribeStream))</dd>
-        </dl>
-
-        <fieldset class="range" disabled="@Busy">
-            <legend>Kept range</legend>
-            <TrimTimeline Duration="probe.DurationMilliseconds" Step="FrameStep" Start="startMs" End="endMs"
-                          KeptFrom="plan?.EffectiveRange.StartMilliseconds" Disabled="Busy"
-                          StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
-            <div class="range-fields">
-                <label>
-                    Start time
-                    <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="range-help" />
-                </label>
-                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: true)">Use current frame</ReuButton>
-                <label>
-                    End time
-                    <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="range-help" />
-                </label>
-                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: false)">Use current frame</ReuButton>
-            </div>
-            <p id="range-help" class="muted">
-                Length @Timestamps.Format(endMs - startMs). Enter seconds, or minutes and seconds such as 1:05.250; arrow keys move a handle one frame.
-            </p>
-        </fieldset>
-
-        <fieldset class="options" disabled="@Busy">
-            <legend>Export</legend>
-            <ReuRadio Name="render-mode" IsChecked="@(mode == CutMode.StreamCopy)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.StreamCopy)">
-                Keep original quality
-            </ReuRadio>
-            <p class="muted option-help">Copies the video and audio unchanged. The export starts at the keyframe at or before your start.</p>
-            <ReuRadio Name="render-mode" IsChecked="@(mode == CutMode.Precise)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.Precise)">
-                Precise cut
-            </ReuRadio>
-            <p class="muted option-help">Re-encodes the video with H.264 to start and end on the exact frames; the audio is copied.</p>
-            <div class="limit">
-                <ReuCheckbox IsChecked="limitEnabled" IsCheckedChanged="SetLimitEnabled">Limit the file size</ReuCheckbox>
-                @if (limitEnabled)
-                {
-                    <label>
-                        <span class="visually-hidden">Maximum size</span>
-                        <input type="text" inputmode="decimal" @bind="limitText" @bind:after="InvalidatePlan" aria-label="Maximum size" />
-                    </label>
-                    <select @bind="limitUnit" @bind:after="InvalidatePlan" aria-label="Size unit">
-                        <option value="MB">MB</option>
-                        <option value="MiB">MiB</option>
-                    </select>
-                }
-            </div>
-        </fieldset>
-
-        <div class="actions">
-            <ReuButton OnClick="ReviewAsync" Disabled="@Busy">Review export</ReuButton>
+        <div class="app-empty">
+            <span class="app-empty-icon reu-mask-icon" aria-hidden="true"></span>
+            <h3>@(CanDrop ? "Drop a clip here" : "Open a clip")</h3>
+            <p>Keep the part worth keeping, at its original quality or under a size limit. The clip stays on this device.</p>
+            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="OpenPickerAsync" Disabled="@Busy">Open video</ReuButton>
         </div>
-
-        @if (plan is not null)
-        {
-            <section class="review" aria-label="Export review" data-testid="review">
-                <p data-testid="effective-range">
-                    Keeps @Timestamps.Format(plan.EffectiveRange.StartMilliseconds) to @Timestamps.Format(plan.EffectiveRange.EndMilliseconds)
-                    (length @Timestamps.Format(plan.EffectiveRange.DurationMilliseconds)).
-                </p>
-                @if (plan.EarlyStartMilliseconds > 0)
+    }
+    else
+    {
+        <div class="app-toolbar">
+            <ReuButton OnClick="OpenPickerAsync" Disabled="@Busy">Open video</ReuButton>
+            <p class="file-name">@file.Name</p>
+            <dl class="details" aria-label="Video details">
+                @if (probe is not null)
                 {
-                    <p>Starts @Timestamps.Format(plan.EarlyStartMilliseconds) before your start, at the previous keyframe, so none of the selected footage is lost.</p>
+                    <div>
+                        <dt>Duration</dt>
+                        <dd data-testid="duration">@Timestamps.Format(probe.DurationMilliseconds)</dd>
+                    </div>
                 }
-                <p data-testid="method">@DescribeMethod(plan)</p>
-                <p>@DescribeSize(plan)</p>
-                @if (plan.DroppedStreams.Count > 0)
-                {
-                    <p>Not kept: @string.Join(", ", plan.DroppedStreams.Select(DescribeStream)).</p>
-                }
-                <div class="actions">
-                    <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportAsync" Disabled="@Busy">Export</ReuButton>
-                    @if (jobCancellation is not null)
-                    {
-                        <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
-                        <progress max="@plan.EffectiveRange.DurationMilliseconds" value="@progressMilliseconds" aria-label="Export progress"></progress>
-                    }
-                    @if (outcome?.File is not null)
-                    {
-                        <ReuButton OnClick="SaveExportAsync">Save @outcome.FileName</ReuButton>
-                    }
+                <div>
+                    <dt>Size</dt>
+                    <dd>@ByteSizes.Format(file.Size)</dd>
                 </div>
-            </section>
-        }
+                @if (probe is not null)
+                {
+                    <div>
+                        <dt>Streams</dt>
+                        <dd>@string.Join(", ", probe.Streams.Select(DescribeStream))</dd>
+                    </div>
+                }
+            </dl>
+        </div>
     }
 
-    <p role="status" class="status" data-testid="status">@status</p>
+    <div class="app-status">
+        @if (Busy)
+        {
+            <ReuLoader Size="18" Thickness="3" />
+        }
+        <p role="status" data-testid="status">@status</p>
+    </div>
 
     @if (failureLog is { Length: > 0 })
     {
@@ -136,9 +71,119 @@
         </details>
     }
 
+    <div class="editor" hidden="@(file is null)">
+        <div class="stage">
+            <div class="app-preview">
+                <video controls preload="metadata" @ref="video" aria-label="Preview"></video>
+            </div>
+
+            @if (file is not null && probe is not null)
+            {
+                <div class="app-panel">
+                    <fieldset disabled="@Busy" aria-label="Kept range">
+                        <TrimTimeline @key="clipId" Duration="probe.DurationMilliseconds" Step="FrameStep" Start="startMs" End="endMs"
+                                      KeptFrom="plan?.EffectiveRange.StartMilliseconds" Disabled="Busy" Video="video" FileId="@file.Id"
+                                      StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
+                        <div class="app-fields">
+                            <div class="app-field">
+                                <label>
+                                    Start time
+                                    <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="range-help" />
+                                </label>
+                                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: true)" Disabled="@Busy">Start at preview</ReuButton>
+                            </div>
+                            <ReuButton OnClick="PlayRangeAsync" Disabled="@Busy">Play kept range</ReuButton>
+                            <div class="app-field app-fields-end">
+                                <label>
+                                    End time
+                                    <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="range-help" />
+                                </label>
+                                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: false)" Disabled="@Busy">End at preview</ReuButton>
+                            </div>
+                        </div>
+                        <p id="range-help" class="app-note">
+                            Drag a handle, or move it one frame with the arrow keys. Times are seconds, or minutes and seconds such as 1:05.250.
+                        </p>
+                    </fieldset>
+                </div>
+            }
+        </div>
+
+        @if (probe is not null)
+        {
+            <div class="app-panel export">
+                <h3 id="export-heading">Export</h3>
+                <fieldset disabled="@Busy" aria-labelledby="export-heading">
+                    <div class="option">
+                        <ReuRadio Size="22" Name="render-mode" IsChecked="@(mode == CutMode.StreamCopy)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.StreamCopy)">
+                            Keep original quality
+                        </ReuRadio>
+                        <p class="app-note">Copies the video and audio unchanged. The export starts at the keyframe at or before your start.</p>
+                    </div>
+                    <div class="option">
+                        <ReuRadio Size="22" Name="render-mode" IsChecked="@(mode == CutMode.Precise)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.Precise)">
+                            Precise cut
+                        </ReuRadio>
+                        <p class="app-note">Re-encodes the video with H.264 to start and end on the exact frames; the audio is copied.</p>
+                    </div>
+                    <div class="app-actions">
+                        <ReuCheckbox Size="22" IsChecked="limitEnabled" IsCheckedChanged="SetLimitEnabled">Limit the file size</ReuCheckbox>
+                        @if (limitEnabled)
+                        {
+                            <div class="limit">
+                                <input type="text" inputmode="decimal" @bind="limitText" @bind:after="InvalidatePlan" aria-label="Maximum size" />
+                                <select @bind="limitUnit" @bind:after="InvalidatePlan" aria-label="Size unit">
+                                    <option value="MB">MB</option>
+                                    <option value="MiB">MiB</option>
+                                </select>
+                            </div>
+                        }
+                    </div>
+                </fieldset>
+
+                <ReuButton Variant="@(plan is null ? ReuButtonVariant.Blue : ReuButtonVariant.Default)" OnClick="ReviewAsync" Disabled="@Busy">Review export</ReuButton>
+
+                @if (plan is not null)
+                {
+                    <section class="review" aria-label="Export review" data-testid="review">
+                        <p class="review-range" data-testid="effective-range">
+                            Keeps @Timestamps.Format(plan.EffectiveRange.StartMilliseconds) to @Timestamps.Format(plan.EffectiveRange.EndMilliseconds)
+                            (length @Timestamps.Format(plan.EffectiveRange.DurationMilliseconds)).
+                        </p>
+                        @if (plan.EarlyStartMilliseconds > 0)
+                        {
+                            <p><span class="early-mark" aria-hidden="true"></span> Starts @Timestamps.Format(plan.EarlyStartMilliseconds) before your start, at the previous keyframe, so none of the selected footage is lost.</p>
+                        }
+                        <p data-testid="method">@DescribeMethod(plan)</p>
+                        <p>@DescribeSize(plan)</p>
+                        @if (plan.DroppedStreams.Count > 0)
+                        {
+                            <p>Not kept: @string.Join(", ", plan.DroppedStreams.Select(DescribeStream)).</p>
+                        }
+                        @if (jobCancellation is not null)
+                        {
+                            <progress max="@plan.EffectiveRange.DurationMilliseconds" value="@progressMilliseconds" aria-label="Export progress"></progress>
+                        }
+                        <div class="review-actions">
+                            @if (outcome?.File is not null)
+                            {
+                                <ReuButton Variant="ReuButtonVariant.Blue" OnClick="SaveExportAsync">Save @outcome.FileName</ReuButton>
+                            }
+                            <ReuButton Variant="@(outcome?.File is null ? ReuButtonVariant.Blue : ReuButtonVariant.Default)" OnClick="ExportAsync" Disabled="@Busy">Export</ReuButton>
+                            @if (jobCancellation is not null)
+                            {
+                                <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+                            }
+                        </div>
+                    </section>
+                }
+            </div>
+        }
+    </div>
+
     @if (runtime is not null)
     {
-        <p class="muted" data-testid="runtime">@runtime.Description</p>
+        <p class="app-note" data-testid="runtime">@runtime.Description</p>
     }
 </section>
 
@@ -171,6 +216,9 @@
     private bool probing;
     private bool planning;
     private string? failureLog;
+
+    // A file dropped on the desktop window has no path the host could open, so only its dialog opens files there.
+    private bool CanDrop => runtime?.IsNative != true;
 
     private bool Busy => probing || planning || jobCancellation is not null;
 
@@ -309,6 +357,18 @@
         await ApplyTextAsync(Timestamps.Format(position), isStart);
     }
 
+    private async Task PlayRangeAsync()
+    {
+        try
+        {
+            await Editor.PlayPreviewAsync(video, startMs, endMs);
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The preview could not play: {exception.Message}";
+        }
+    }
+
     private void SetMode(bool isChecked, CutMode selected)
     {
         if (isChecked)
@@ -372,7 +432,7 @@
             plan = await Pipeline.PlanAsync(
                 new ExportRequest(file.Id, file.Name, probe, new TrimRange(startMs, endMs), mode, limit),
                 CancellationToken.None);
-            status = "Check the export below, then start it.";
+            status = "Check the export, then start it.";
             return true;
         }
         catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
@@ -617,7 +677,7 @@
             throw new AgentToolException(status);
         }
 
-        status = "An agent prepared this export. Check it below, then press Export to start it.";
+        status = "An agent prepared this export. Check it, then press Export to start it.";
         StateHasChanged();
         return new PreparedExport(request.ClipId, plan.EffectiveRange, plan.Request.Mode, plan.Request.MaximumBytes, plan.Method, plan.EstimatedBytes);
     }

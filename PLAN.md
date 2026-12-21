@@ -232,6 +232,9 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 - Use `Reuniverse.Razor` for layout, theme, and controls, including its minified stylesheet and theme script. [Reuniverse source](https://github.com/BigBang1112/reuniverse)
 - Match the timeline and trim handles to the library's typography, colors, and focus treatment.
 - Two entry points: **Trim video** and **Clean up folder**.
+- The trim workspace fits one window: preview and timeline on the left, export on the right. Agent access and updates sit in a settings popover.
+- The timeline shows frames of the clip, the preview position, and the footage a lossless cut keeps before the start; pressing it seeks the preview.
+- Shared styles live in `wwwroot/app.css`, built on Reuniverse's tokens so both themes work.
 - Preview and timeline get priority, export controls stay nearby, and trim handles are keyboard accessible.
 
 ## Build order and verification

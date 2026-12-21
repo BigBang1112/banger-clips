@@ -1,18 +1,49 @@
 @using BangerClips.Web.Components
+@using BangerClips.Web.Interop
+@inject EditorModule Editor
 
 <PageTitle>BangerClips</PageTitle>
 
-<ReuMain>
-    <ReuContainer>
-        <h1>BangerClips</h1>
-        <div role="group" aria-label="Workspace">
-            <ReuButton Active="@(!folderSelected)" OnClick="@(() => folderSelected = false)"
-                       aria-pressed="@(!folderSelected ? "true" : "false")">Trim video</ReuButton>
-            <ReuButton Active="@folderSelected" OnClick="@(() => folderSelected = true)"
-                       aria-pressed="@(folderSelected ? "true" : "false")">Clean up folder</ReuButton>
+<div class="app">
+    <header class="bar">
+        <div class="brand">
+            <img src="favicon.svg" alt="" width="30" height="30" />
+            <h1>BangerClips</h1>
         </div>
-        <AgentAccess />
-        <DesktopUpdates />
+        <div class="workspaces" role="group" aria-label="Workspace">
+            <ReuList Panel="true" Grow="false">
+                <ReuListItem Active="@(!folderSelected)" OnClick="@(() => folderSelected = false)"
+                             aria-pressed="@(!folderSelected ? "true" : "false")">Trim video</ReuListItem>
+                <ReuListItem Active="@folderSelected" OnClick="@(() => folderSelected = true)"
+                             aria-pressed="@(folderSelected ? "true" : "false")">Clean up folder</ReuListItem>
+            </ReuList>
+        </div>
+        <div class="tools">
+            @if (runtime is { IsNative: true } or { AgentTransport: not "none" })
+            {
+                <ReuButton popovertarget="settings">
+                    Settings
+                    @if (agentsOn)
+                    {
+                        <span class="app-badge notice">Agents on</span>
+                    }
+                    @if (updateReady)
+                    {
+                        <span class="app-badge notice">Update ready</span>
+                    }
+                </ReuButton>
+            }
+            <ReuThemeToggle Size="24" Tooltip="Switch theme" />
+        </div>
+    </header>
+
+    @* A popover rather than a modal: it stays mounted while closed, so agent access and update checks keep working. *@
+    <div id="settings" class="settings" popover="auto" role="dialog" aria-label="Settings">
+        <AgentAccess EnabledChanged="enabled => agentsOn = enabled" />
+        <DesktopUpdates ReadyChanged="ready => updateReady = ready" />
+    </div>
+
+    <ReuMain CssClass="content">
         @* Both stay mounted, so a folder keeps being analyzed while a single clip is trimmed. *@
         <div hidden="@folderSelected">
             <TrimVideo />
@@ -20,9 +51,21 @@
         <div hidden="@(!folderSelected)">
             <FolderCleanup />
         </div>
-    </ReuContainer>
-</ReuMain>
+    </ReuMain>
+</div>
 
 @code {
     private bool folderSelected;
+    private bool agentsOn;
+    private bool updateReady;
+    private RuntimeInfo? runtime;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            runtime = await Editor.DescribeRuntimeAsync();
+            StateHasChanged();
+        }
+    }
 }

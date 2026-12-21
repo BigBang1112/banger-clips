@@ -1,13 +1,10 @@
 .agent-access {
     display: grid;
-    gap: 0.25rem;
-    margin: 1rem 0;
+    gap: 0.6rem;
 }
 
-    .agent-access p {
+    .agent-access h2 {
         margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
     }
-
-.muted {
-    color: var(--color-text-muted);
-}

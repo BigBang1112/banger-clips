@@ -21,6 +21,7 @@ public sealed class AgentToolsTests
         await Assert.That(await editor.ListWebMcpToolsAsync()).IsEmpty();
 
         await editor.OpenAsync(EditorSession.SampleFixture, "0:04.022");
+        await editor.OpenSettingsAsync();
         await page.Locator("label", new() { HasText = AccessLabel }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = AccessLabel })).ToBeCheckedAsync();
         await Assert.That(await editor.ListWebMcpToolsAsync())
@@ -71,6 +72,7 @@ public sealed class AgentToolsTests
         await Assert.That(JsonDocument.Parse(cappedText).RootElement.GetProperty("maximumBytes").GetInt64()).IsEqualTo(150_000);
         await Assertions.Expect(page.GetByLabel("Maximum size")).ToHaveValueAsync("0.15");
 
+        await editor.OpenSettingsAsync();
         await page.Locator("label", new() { HasText = AccessLabel }).ClickAsync();
         await Assertions.Expect(page.GetByRole(AriaRole.Checkbox, new() { Name = AccessLabel })).Not.ToBeCheckedAsync();
         await Assert.That(await editor.ListWebMcpToolsAsync()).IsEmpty();

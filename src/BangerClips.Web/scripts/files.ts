@@ -75,8 +75,11 @@ export function attachFileSource(input: HTMLInputElement, dropZone: HTMLElement,
             dropZone.classList.add("drop-target");
         }
     };
-    const onDragLeave = (): void => {
-        dropZone.classList.remove("drop-target");
+    const onDragLeave = (event: DragEvent): void => {
+        // Moving between elements inside the zone leaves one of them too, but not the zone.
+        if (!(event.relatedTarget instanceof Node && dropZone.contains(event.relatedTarget))) {
+            dropZone.classList.remove("drop-target");
+        }
     };
     const onDrop = (event: DragEvent): void => {
         event.preventDefault();

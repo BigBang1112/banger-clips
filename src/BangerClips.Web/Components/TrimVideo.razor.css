@@ -1,48 +1,33 @@
 .trim {
     display: grid;
-    gap: 1rem;
+    gap: 0.9rem;
 }
 
-.drop-zone {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
-    padding: 1.25rem;
-    border: 2px dashed var(--color-dropzone-border);
-    border-radius: 8px;
-    background: var(--color-dropzone-bg);
-    color: var(--color-dropzone-text);
-}
-
-    .drop-zone.drop-target {
-        background: var(--color-dropzone-bg-hover);
+    /* The script marks the workspace while a file is dragged over any part of it. */
+    .trim.drop-target {
+        outline: 2px dashed var(--color-link);
+        outline-offset: 0.4rem;
+        border-radius: 8px;
     }
 
-.drop-note,
-.muted {
-    color: var(--color-text-muted);
-}
-
-.preview video {
-    display: block;
-    width: 100%;
-    max-height: 60vh;
-    background: #000;
-    border-radius: 8px;
-}
-
 .file-name {
-    margin: 0;
+    min-width: 0;
+    font-size: 1.05rem;
+    font-weight: 600;
     overflow-wrap: anywhere;
 }
 
 .details {
-    display: grid;
-    grid-template-columns: max-content 1fr;
-    gap: 0.25rem 1rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 1rem;
     margin: 0;
 }
+
+    .details div {
+        display: flex;
+        gap: 0.4rem;
+    }
 
     .details dt {
         color: var(--color-text-secondary);
@@ -52,111 +37,73 @@
         margin: 0;
     }
 
-.range,
-.options {
+.editor {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 21rem;
+    align-items: start;
+    gap: 1rem;
+}
+
+.stage {
     display: grid;
     gap: 0.75rem;
-    margin: 0;
-    padding: 1rem;
+    min-width: 0;
+}
+
+    /* Leaves room below the video for the whole timeline, so both stay on screen while trimming. */
+    .stage video {
+        max-height: max(14rem, calc(100vh - 28.5rem));
+    }
+
+.option {
+    display: grid;
+    gap: 0.4rem;
+    padding: 0.7rem 0.75rem;
     border: 1px solid var(--color-border);
-    border-radius: 8px;
-}
-
-    .range p,
-    .options p {
-        margin: 0;
-    }
-
-.range-fields {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: end;
-    gap: 0.75rem;
-}
-
-    .range-fields label {
-        display: grid;
-        gap: 0.25rem;
-    }
-
-.range-fields input,
-.limit input,
-.limit select {
-    padding: 0.4rem 0.5rem;
-    border: 1px solid var(--color-input-border);
     border-radius: 5px;
-    background: var(--color-input-bg);
-    color: var(--color-text-primary);
-    font: inherit;
 }
 
-.range-fields input,
-.limit input {
-    width: 9rem;
-    font-family: var(--font-mono), monospace;
-}
-
-    .range-fields input:hover,
-    .limit input:hover,
-    .limit select:hover {
-        border-color: var(--color-input-border-hover);
+    .option:has(input:checked) {
+        border-color: var(--color-link);
+        background: var(--color-overlay-weak);
     }
-
-    .range-fields input:focus-visible,
-    .limit input:focus-visible,
-    .limit select:focus-visible {
-        outline: 2px solid var(--color-link);
-        outline-offset: 2px;
-    }
-
-.options .option-help {
-    margin: -0.5rem 0 0 1.75rem;
-}
 
 .limit {
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
+    gap: 0.4rem;
 }
 
-.visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-}
+    .limit input {
+        width: 5.5rem;
+    }
 
 .review {
     display: grid;
-    gap: 0.5rem;
-    padding: 1rem;
-    border: 1px solid var(--color-border);
-    border-left: 4px solid var(--color-blue);
-    border-radius: 8px;
-    background: var(--color-surface-secondary);
+    gap: 0.6rem;
+    padding-top: 0.9rem;
+    border-top: 1px solid var(--color-border);
 }
 
-    .review p {
-        margin: 0;
+    .review progress {
+        width: 100%;
     }
 
-.actions {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 0.75rem;
+.review-range {
+    font-weight: 600;
 }
 
-    .actions progress {
-        flex: 1 1 12rem;
-    }
+.review-actions {
+    display: grid;
+    gap: 0.6rem;
+    overflow-wrap: anywhere;
+}
 
-.status {
-    margin: 0;
-    min-height: 1.5em;
+.early-mark {
+    display: inline-block;
+    width: 1.1em;
+    height: 0.8em;
+    border-radius: 2px;
+    background: repeating-linear-gradient(-45deg, var(--color-yellow) 0 3px, transparent 3px 6px), #0006;
 }
 
 .failure-log pre {
@@ -166,7 +113,12 @@
     border: 1px solid var(--color-border);
     border-radius: 5px;
     background: var(--color-surface-secondary);
-    font-family: var(--font-mono), monospace;
-    font-size: 0.85rem;
+    font-size: 0.8rem;
     white-space: pre-wrap;
+}
+
+@media (max-width: 1000px) {
+    .editor {
+        grid-template-columns: minmax(0, 1fr);
+    }
 }

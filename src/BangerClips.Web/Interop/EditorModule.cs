@@ -76,6 +76,17 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
     public ValueTask SeekPreviewAsync(ElementReference video, long milliseconds) =>
         CallAsync("seekPreview", video, milliseconds);
 
+    /// <summary>Draws the clip's frames along a trim timeline and moves its playhead with the preview, until disposed.</summary>
+    public ValueTask<IJSObjectReference> AttachTimelineAsync(
+        ElementReference track,
+        ElementReference canvas,
+        ElementReference playhead,
+        ElementReference clock,
+        ElementReference video,
+        string fileId,
+        long durationMilliseconds) =>
+        CallAsync<IJSObjectReference>("attachTimeline", track, canvas, playhead, clock, video, fileId, durationMilliseconds);
+
     public ValueTask SetInputValueAsync(ElementReference input, long value) => CallAsync("setInputValue", input, value);
 
     public ValueTask<RuntimeInfo> DescribeRuntimeAsync() => CallAsync<RuntimeInfo>("describeRuntime");

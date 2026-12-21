@@ -9,8 +9,9 @@
 @if (runtime is { AgentTransport: "webmcp" or "desktop" })
 {
     <section class="agent-access" aria-label="Agent access">
-        <ReuCheckbox IsChecked="Agent.Enabled" IsCheckedChanged="SetEnabledAsync">Let AI agents use the trim editor</ReuCheckbox>
-        <p class="muted">
+        <h2>Agents</h2>
+        <ReuCheckbox Size="24" IsChecked="Agent.Enabled" IsCheckedChanged="SetEnabledAsync">Let AI agents use the trim editor</ReuCheckbox>
+        <p class="app-note">
             @(runtime.AgentTransport == "desktop"
                 ? "Agents connected through the BangerClips MCP companion can read the open clip, suggest and set its range, and prepare an export."
                 : "Agents in this browser can read the open clip, suggest and set its range, and prepare an export through WebMCP.")
@@ -25,6 +26,10 @@
 
 @code {
     private RuntimeInfo? runtime;
+
+    [Parameter]
+    public EventCallback<bool> EnabledChanged { get; set; }
+
     private DotNetObjectReference<EditorAgent>? agentReference;
     private bool changing;
     private string? problem;
@@ -76,6 +81,8 @@
         {
             changing = false;
         }
+
+        await EnabledChanged.InvokeAsync(Agent.Enabled);
     }
 
     public async ValueTask DisposeAsync()

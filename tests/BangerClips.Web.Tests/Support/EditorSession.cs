@@ -186,6 +186,16 @@ public sealed class EditorSession : IAsyncDisposable
         await endField.PressAsync("Tab");
     }
 
+    public async Task OpenSettingsAsync()
+    {
+        var settings = Page.GetByRole(AriaRole.Dialog, new() { Name = "Settings" });
+        if (!await settings.IsVisibleAsync())
+        {
+            await Page.GetByRole(AriaRole.Button, new() { Name = "Settings" }).ClickAsync();
+            await Assertions.Expect(settings).ToBeVisibleAsync();
+        }
+    }
+
     // Reuniverse draws its own radio buttons and check boxes over hidden inputs, so the label is what a user clicks.
     public Task ChoosePreciseCutAsync() => ClickLabelAsync(AriaRole.Radio, "Precise cut");
 

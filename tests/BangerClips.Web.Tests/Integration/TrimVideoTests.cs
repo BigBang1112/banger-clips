@@ -125,6 +125,34 @@ public sealed class TrimVideoTests
     }
 
     [Test]
+    public async Task TimelineShowsTheClipAndSeeksThePreviewWithoutChangingTheRange(CancellationToken cancellationToken)
+    {
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated: false, cancellationToken);
+        await editor.OpenAsync(EditorSession.SampleFixture, "0:04.022");
+        var track = editor.Page.Locator(".timeline-track");
+        // CI's Chromium has no H.264 decoder, so there is no footage to seek or draw.
+        var decodes = await editor.Page.EvaluateAsync<bool>("() => document.createElement('video').canPlayType('video/mp4; codecs=\"avc1.42E01E\"') !== ''");
+        Skip.When(!decodes && !string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CI")), "This browser can't decode H.264.");
+
+        await editor.Page.WaitForFunctionAsync("""
+            () => {
+                const canvas = document.querySelector(".timeline-film");
+                const last = canvas.getContext("2d").getImageData(canvas.width - 5, canvas.height / 2, 1, 1).data;
+                return last[3] === 255;
+            }
+            """);
+
+        var bounds = (await track.BoundingBoxAsync())!;
+        await track.ClickAsync(new() { Position = new() { X = bounds.Width / 2, Y = bounds.Height / 2 } });
+        await Assertions.Expect(editor.Page.GetByText("Preview at")).ToContainTextAsync(new Regex(@"0:02\.0[01]\d$"));
+        await Assert.That(await editor.Page.GetByLabel("Preview", new() { Exact = true }).EvaluateAsync<double>("video => video.currentTime"))
+            .IsBetween(2.0, 2.02);
+        await Assertions.Expect(editor.Page.GetByLabel("Start time")).ToHaveValueAsync("0:00.000");
+        await Assertions.Expect(editor.Page.GetByLabel("End time")).ToHaveValueAsync("0:04.022");
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
+
+    [Test]
     public async Task KeyboardMovesTheTrimHandlesByFrames(CancellationToken cancellationToken)
     {
         await using var editor = await EditorSession.StartAsync(crossOriginIsolated: false, cancellationToken);

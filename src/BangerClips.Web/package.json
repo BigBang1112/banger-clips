@@ -2,7 +2,7 @@
   "name": "bangerclips-web",
   "private": true,
   "type": "module",
-  "packageManager": "bun@1.4.5",
+  "packageManager": "bun@1.5.0",
   "scripts": {
     "build": "bun tools/build.ts",
     "typecheck": "bunx --bun tsc -p scripts && bunx --bun tsc -p tools",

@@ -8,13 +8,47 @@
 @inject IFfmpegJobRunner Runner
 
 <section class="cleanup" aria-labelledby="cleanup-heading">
-    <h2 id="cleanup-heading">Clean up folder</h2>
+    <h2 id="cleanup-heading" class="app-hidden">Clean up folder</h2>
+    <input type="file" webkitdirectory multiple hidden @ref="folderInput" aria-label="Folder" data-testid="folder-input" />
 
-    <div class="actions">
-        <input type="file" webkitdirectory multiple hidden @ref="folderInput" aria-label="Folder" data-testid="folder-input" />
-        <ReuButton OnClick="AddFolderAsync" Disabled="@Exporting">Add folder</ReuButton>
-        <span class="muted">Finds inactive footage at the start and end of each clip. Nothing is saved until you export, and no file is ever replaced.</span>
+    @if (items.Count == 0)
+    {
+        <div class="app-empty">
+            <span class="app-empty-icon reu-mask-icon" aria-hidden="true"></span>
+            <h3>Find clips worth trimming</h3>
+            <p>Looks for inactive footage at the start and end of each clip in a folder. Nothing is saved until you export, and no file is ever replaced.</p>
+            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="AddFolderAsync">Add folder</ReuButton>
+        </div>
+    }
+    else
+    {
+        <div class="app-toolbar">
+            <ReuButton OnClick="AddFolderAsync" Disabled="@Exporting">Add folder</ReuButton>
+            <p class="app-note">Nothing is saved until you export, and no file is ever replaced.</p>
+            <div class="app-actions app-toolbar-end">
+                @if (exportCancellation is not null)
+                {
+                    <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+                }
+                <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportApprovedAsync" Disabled="@(Busy || ApprovedCount == 0)">
+                    Export approved (@ApprovedCount)
+                </ReuButton>
+            </div>
+        </div>
+    }
+
+    <div class="app-status">
+        @if (analyzing || Busy)
+        {
+            <ReuLoader Size="18" Thickness="3" />
+        }
+        <p role="status" data-testid="cleanup-status">@status</p>
     </div>
+
+    @if (report is not null)
+    {
+        <p class="report" data-testid="cleanup-report">@report</p>
+    }
 
     @if (problems.Count > 0)
     {
@@ -26,105 +60,89 @@
         </ul>
     }
 
-    @if (items.Count > 0)
-    {
-        <table class="clips" aria-label="Clips">
-            <thead>
-                <tr>
-                    <th scope="col">Clip</th>
-                    <th scope="col">Length</th>
-                    <th scope="col">Finding</th>
-                    <th scope="col">Saves</th>
-                    <th scope="col">Status</th>
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var clip in items)
-                {
-                    <tr class="@(clip == selected ? "selected" : null)" data-testid="clip-row" data-path="@clip.File.RelativePath">
-                        <th scope="row">
-                            @if (clip.CanReview && !Exporting)
-                            {
-                                <button type="button" class="link" @onclick="() => SelectAsync(clip)"
-                                        aria-pressed="@(clip == selected ? "true" : "false")">@clip.File.RelativePath</button>
-                            }
-                            else
-                            {
-                                @clip.File.RelativePath
-                            }
-                        </th>
-                        <td>@(clip.Probe is { } probe ? Timestamps.Format(probe.DurationMilliseconds) : "")</td>
-                        <td data-testid="finding">@clip.Note</td>
-                        <td data-testid="savings">@DescribeSavings(clip)</td>
-                        <td data-testid="clip-status">@DescribeStatus(clip)</td>
+    <div class="workspace @(selected is null ? null : "reviewing")">
+        @if (items.Count > 0)
+        {
+            <table class="clips" aria-label="Clips">
+                <thead>
+                    <tr>
+                        <th scope="col">Clip</th>
+                        <th scope="col">Length</th>
+                        <th scope="col">Saves</th>
+                        <th scope="col">Status</th>
                     </tr>
-                }
-            </tbody>
-        </table>
-    }
-
-    <section class="clip-review" aria-label="Clip review" data-testid="clip-review" hidden="@(selected is null)">
-        @if (selected is { } item)
-        {
-            <h3>@item.File.RelativePath</h3>
-        }
-        <div class="preview">
-            <video controls preload="metadata" @ref="video" aria-label="Clip preview"></video>
-        </div>
-        @if (selected is { Probe: { } selectedProbe } current)
-        {
-            <p>@current.Note</p>
-            <fieldset class="range" disabled="@Busy">
-                <legend>Kept range</legend>
-                <TrimTimeline Duration="selectedProbe.DurationMilliseconds" Step="FrameStep(current)"
-                              Start="current.StartMilliseconds" End="current.EndMilliseconds" KeptFrom="current.KeptFrom"
-                              Disabled="Busy" StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
-                <div class="range-fields">
-                    <label>
-                        Keep from
-                        <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="cleanup-range-help" />
-                    </label>
-                    <label>
-                        Keep until
-                        <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="cleanup-range-help" />
-                    </label>
-                    <ReuButton OnClick="PreviewStartAsync">Preview start</ReuButton>
-                    <ReuButton OnClick="PreviewEndAsync">Preview end</ReuButton>
-                </div>
-                <p id="cleanup-range-help" class="muted">
-                    Length @Timestamps.Format(current.EndMilliseconds - current.StartMilliseconds).
-                    @if (current.KeptFrom is { } keptFrom && keptFrom < current.StartMilliseconds)
+                </thead>
+                <tbody>
+                    @foreach (var clip in items)
                     {
-                        <text> The lossless cut starts at the keyframe at @Timestamps.Format(keptFrom), @Timestamps.Format(current.StartMilliseconds - keptFrom) early.</text>
+                        <tr class="@(clip == selected ? "selected" : null)" data-testid="clip-row" data-path="@clip.File.RelativePath">
+                            <th scope="row">
+                                @if (clip.CanReview && !Exporting)
+                                {
+                                    <button type="button" class="link" @onclick="() => SelectAsync(clip)"
+                                            aria-pressed="@(clip == selected ? "true" : "false")">@clip.File.RelativePath</button>
+                                }
+                                else
+                                {
+                                    @clip.File.RelativePath
+                                }
+                                <p class="app-note" data-testid="finding">@clip.Note</p>
+                            </th>
+                            <td class="number">@(clip.Probe is { } probe ? Timestamps.Format(probe.DurationMilliseconds) : "")</td>
+                            <td class="savings" data-testid="savings">@DescribeSavings(clip)</td>
+                            <td class="state"><span class="app-badge @BadgeClass(clip.Status)" data-testid="clip-status">@DescribeStatus(clip)</span></td>
+                        </tr>
                     }
-                </p>
-            </fieldset>
-            <div class="actions">
-                <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ApproveAsync" Disabled="@Busy">Approve</ReuButton>
-                <ReuButton OnClick="Skip" Disabled="@Busy">Skip</ReuButton>
-            </div>
+                </tbody>
+            </table>
         }
-    </section>
 
-    @if (items.Count > 0)
-    {
-        <div class="actions">
-            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportApprovedAsync" Disabled="@(Busy || ApprovedCount == 0)">
-                Export approved (@ApprovedCount)
-            </ReuButton>
-            @if (exportCancellation is not null)
+        <section class="app-panel clip-review" aria-label="Clip review" data-testid="clip-review" hidden="@(selected is null)">
+            @if (selected is { } item)
             {
-                <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+                <h3>@item.File.RelativePath</h3>
             }
-        </div>
-    }
-
-    @if (report is not null)
-    {
-        <p class="report" data-testid="cleanup-report">@report</p>
-    }
-
-    <p role="status" class="status" data-testid="cleanup-status">@status</p>
+            <div class="app-preview">
+                <video controls preload="metadata" @ref="video" aria-label="Clip preview"></video>
+            </div>
+            @if (selected is { Probe: { } selectedProbe } current)
+            {
+                <fieldset disabled="@Busy" aria-label="Kept range">
+                    <TrimTimeline @key="current" Duration="selectedProbe.DurationMilliseconds" Step="FrameStep(current)"
+                                  Start="current.StartMilliseconds" End="current.EndMilliseconds" KeptFrom="current.KeptFrom"
+                                  Disabled="Busy" Video="video" FileId="@current.File.Id"
+                                  StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
+                    <div class="app-fields">
+                        <div class="app-field">
+                            <label>
+                                Keep from
+                                <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="cleanup-range-help" />
+                            </label>
+                            <ReuButton OnClick="PreviewStartAsync" Disabled="@Busy">Preview start</ReuButton>
+                        </div>
+                        <div class="app-field app-fields-end">
+                            <label>
+                                Keep until
+                                <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="cleanup-range-help" />
+                            </label>
+                            <ReuButton OnClick="PreviewEndAsync" Disabled="@Busy">Preview end</ReuButton>
+                        </div>
+                    </div>
+                    <p id="cleanup-range-help" class="app-note">
+                        @current.Note
+                        @if (current.KeptFrom is { } keptFrom && keptFrom < current.StartMilliseconds)
+                        {
+                            <text> The lossless cut starts at the keyframe at @Timestamps.Format(keptFrom), @Timestamps.Format(current.StartMilliseconds - keptFrom) early.</text>
+                        }
+                    </p>
+                </fieldset>
+                <div class="app-actions">
+                    <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ApproveAsync" Disabled="@Busy">Approve</ReuButton>
+                    <ReuButton OnClick="Skip" Disabled="@Busy">Skip</ReuButton>
+                </div>
+            }
+        </section>
+    </div>
 </section>
 
 @code {
@@ -564,6 +582,14 @@
         { Status: CleanupStatus.Exported, ExportBytes: { } bytes } => $"{ByteSizes.Format(item.File.Size)} → {ByteSizes.Format(bytes)}",
         { EstimatedSavings: > 0 and var savings } => $"about {ByteSizes.Format(savings)}",
         _ => ""
+    };
+
+    private static string? BadgeClass(CleanupStatus status) => status switch
+    {
+        CleanupStatus.Ready => "suggested",
+        CleanupStatus.Approved or CleanupStatus.Exported => "good",
+        CleanupStatus.Failed or CleanupStatus.ExportFailed => "bad",
+        _ => null
     };
 
     private static string DescribeStatus(CleanupItem item) => item.Status switch

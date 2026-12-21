@@ -1,0 +1,187 @@
+/* What both workspaces share, on top of Reuniverse's tokens and controls. */
+.app {
+    font-size: 0.9rem;
+    line-height: 1.4;
+}
+
+.app [hidden] {
+    display: none !important;
+}
+
+.app .reu-button {
+    gap: 0.5rem;
+    box-sizing: border-box;
+    padding: 0.5rem 0.9rem;
+    line-height: 1.2;
+}
+
+    .app .reu-button img {
+        width: 1.1rem;
+        height: 1.1rem;
+    }
+
+.app p {
+    margin: 0;
+}
+
+.app-panel {
+    display: grid;
+    align-content: start;
+    gap: 0.9rem;
+    min-width: 0;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-surface-secondary);
+}
+
+    .app-panel h3 {
+        margin: 0;
+        font-size: 1.05rem;
+        font-weight: 600;
+        overflow-wrap: anywhere;
+    }
+
+    .app-panel fieldset {
+        display: grid;
+        gap: 0.75rem;
+        min-width: 0;
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+.app-note {
+    color: var(--color-text-secondary);
+    font-size: 0.8rem;
+}
+
+.app-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.app-toolbar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1rem;
+}
+
+    .app-toolbar .app-toolbar-end {
+        margin-left: auto;
+    }
+
+.app-empty {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 1rem;
+    min-height: min(26rem, 55vh);
+    padding: 2rem 1.25rem;
+    border: 2px dashed var(--color-dropzone-border);
+    border-radius: 8px;
+    background: var(--color-dropzone-bg);
+    color: var(--color-dropzone-text);
+    text-align: center;
+}
+
+    .app-empty h3 {
+        margin: 0;
+        color: var(--color-text-primary);
+        font-size: 1.4rem;
+        font-weight: 600;
+    }
+
+    .app-empty p {
+        max-width: 34rem;
+    }
+
+.app-empty-icon {
+    width: 3.5rem;
+    height: 3.5rem;
+    mask-image: url("_content/Reuniverse.Razor/icons/folder.svg");
+}
+
+.app-preview {
+    overflow: hidden;
+    border-radius: 8px;
+    background: #000;
+}
+
+    .app-preview video {
+        display: block;
+        width: 100%;
+        aspect-ratio: 16 / 9;
+        object-fit: contain;
+    }
+
+.app-fields,
+.app-field {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.6rem;
+}
+
+.app-field {
+    flex-wrap: nowrap;
+}
+
+    .app-field label {
+        display: grid;
+        gap: 0.25rem;
+        color: var(--color-text-secondary);
+        font-size: 0.8rem;
+    }
+
+    .app-fields .app-fields-end {
+        margin-left: auto;
+    }
+
+.app :is(input[type=text], select) {
+    box-sizing: border-box;
+    height: 2.2rem;
+    font-size: 0.9rem;
+}
+
+.app input[type=text] {
+    width: 7.5rem;
+    color: var(--color-text-primary);
+    font-family: var(--font-mono), monospace;
+}
+
+    .app :is(input[type=text], select, summary):focus-visible {
+        outline: 2px solid var(--color-link);
+        outline-offset: 2px;
+    }
+
+.app-status {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 1.4em;
+    overflow-wrap: anywhere;
+}
+
+.app-badge {
+    display: inline-block;
+    padding: 0.1rem 0.5rem;
+    border: 1px solid var(--badge-color, var(--color-border-strong));
+    border-radius: 4px;
+    color: var(--color-text-primary);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
+}
+
+.app-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}

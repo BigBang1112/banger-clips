@@ -1,39 +1,101 @@
 .timeline {
     --thumb-width: 14px;
+    --strip-height: 4.5rem;
+    display: grid;
+    gap: 0.4rem;
+}
+
+.timeline-summary,
+.timeline-scale {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0 1rem;
+    color: var(--color-text-secondary);
+    font-variant-numeric: tabular-nums;
+}
+
+    .timeline-summary strong {
+        color: var(--color-text-primary);
+        font-weight: 500;
+    }
+
+.timeline-scale {
+    flex-wrap: nowrap;
+    padding: 0 calc(var(--thumb-width) / 2);
+    font-family: var(--font-mono), monospace;
+    font-size: 0.75em;
+}
+
+.timeline-strip {
     position: relative;
-    height: 2.5rem;
+    height: var(--strip-height);
 }
 
 /* The native thumbs travel between half a thumb from either edge, so the track is inset to line up with them. */
 .timeline-track {
     position: absolute;
-    top: 50%;
-    left: calc(var(--thumb-width) / 2);
-    right: calc(var(--thumb-width) / 2);
-    height: 8px;
-    transform: translateY(-50%);
-    border-radius: 4px;
-    background: var(--color-border);
+    inset: 0 calc(var(--thumb-width) / 2);
+    background: var(--color-surface-active);
+    cursor: pointer;
+    touch-action: none;
 }
 
-.timeline-kept,
-.timeline-early {
+.timeline-film {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+.timeline-cut,
+.timeline-early,
+.timeline-kept {
     position: absolute;
     top: 0;
     bottom: 0;
-    border-radius: 4px;
+}
+
+.timeline-cut {
+    background: var(--color-bg);
+    opacity: 0.78;
+}
+
+.timeline-cut-start {
+    left: 0;
+    width: var(--kept-from);
+}
+
+.timeline-cut-end {
+    left: var(--end);
+    right: 0;
 }
 
 .timeline-kept {
     left: var(--start);
     right: calc(100% - var(--end));
-    background: var(--color-blue);
+    box-sizing: border-box;
+    border-block: 3px solid rgb(from var(--color-blue) r g b / 1);
 }
 
 .timeline-early {
     left: var(--kept-from);
     right: calc(100% - var(--start));
-    background: var(--color-yellow);
+    background: repeating-linear-gradient(-45deg, var(--color-yellow) 0 6px, transparent 6px 12px), #0006;
+}
+
+/* The preview position is white on a dark edge, so it shows on any footage. */
+.timeline-playhead {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    left: 0;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: #FFF;
+    box-shadow: 0 0 0 1px #000A;
+    pointer-events: none;
 }
 
 .timeline-handle {
@@ -57,10 +119,10 @@
 
     .timeline-handle::-webkit-slider-thumb {
         width: var(--thumb-width);
-        height: 2rem;
-        border: 2px solid var(--color-blue);
-        border-radius: 4px;
-        background: var(--color-text-primary);
+        height: var(--strip-height);
+        border: 0;
+        border-radius: var(--thumb-radius);
+        background: var(--thumb-fill);
         cursor: ew-resize;
         pointer-events: auto;
         appearance: none;
@@ -68,35 +130,58 @@
 
     .timeline-handle::-moz-range-thumb {
         width: var(--thumb-width);
-        height: 2rem;
-        border: 2px solid var(--color-blue);
-        border-radius: 4px;
-        background: var(--color-text-primary);
+        height: var(--strip-height);
+        border: 0;
+        border-radius: var(--thumb-radius);
+        background: var(--thumb-fill);
         cursor: ew-resize;
         pointer-events: auto;
         box-sizing: border-box;
     }
 
-    .timeline-handle:focus-visible {
-        outline: none;
+/* The blue without its transparency, as frames would show through the handles, with a light grip in the middle. */
+.timeline-handle {
+    --thumb-fill: linear-gradient(#FFF, #FFF) center / 2px 1.25rem no-repeat, rgb(from var(--color-blue) r g b / 1);
+}
+
+    .timeline-handle:hover {
+        --thumb-fill: linear-gradient(#FFF, #FFF) center / 2px 1.25rem no-repeat, rgb(from var(--color-blue-active) r g b / 1);
     }
 
-        .timeline-handle:focus-visible::-webkit-slider-thumb {
-            outline: 2px solid var(--color-link);
-            outline-offset: 2px;
-        }
+.timeline-handle-start {
+    --thumb-radius: 6px 0 0 6px;
+}
 
-        .timeline-handle:focus-visible::-moz-range-thumb {
-            outline: 2px solid var(--color-link);
-            outline-offset: 2px;
-        }
+.timeline-handle-end {
+    --thumb-radius: 0 6px 6px 0;
+}
 
-    .timeline-handle:disabled::-webkit-slider-thumb {
-        cursor: default;
-        opacity: 0.5;
+.timeline-handle:focus-visible {
+    outline: none;
+}
+
+    .timeline-handle:focus-visible::-webkit-slider-thumb {
+        outline: 2px solid var(--color-link);
+        outline-offset: 2px;
     }
 
-    .timeline-handle:disabled::-moz-range-thumb {
-        cursor: default;
-        opacity: 0.5;
+    .timeline-handle:focus-visible::-moz-range-thumb {
+        outline: 2px solid var(--color-link);
+        outline-offset: 2px;
     }
+
+.timeline-handle:disabled::-webkit-slider-thumb {
+    cursor: default;
+    filter: grayscale(0.8);
+}
+
+.timeline-handle:disabled::-moz-range-thumb {
+    cursor: default;
+    filter: grayscale(0.8);
+}
+
+@media (max-width: 600px) {
+    .timeline-scale span:nth-child(even) {
+        display: none;
+    }
+}

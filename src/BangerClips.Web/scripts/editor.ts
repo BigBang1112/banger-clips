@@ -5,6 +5,7 @@ import type { FileSource, FileState } from "./files";
 import * as folders from "./folders";
 import type { SaveDestination, ScannedFolder } from "./folders";
 import * as runner from "./ffmpeg-runner";
+import * as timeline from "./timeline";
 import { expectBoolean, expectDotNetObject, expectElement, expectNumber, expectString, parseJob } from "./interop";
 import type { DotNetObject, JobOutcome, RuntimeInfo } from "./interop";
 
@@ -49,13 +50,37 @@ export async function releaseFile(fileId: unknown): Promise<void> {
     }
 }
 
+function hostedFileUrl(id: string): string {
+    return new URL(`bridge/files/${encodeURIComponent(id)}`, document.baseURI).href;
+}
+
+export function attachTimeline(track: unknown, canvas: unknown, playhead: unknown, clock: unknown, video: unknown, fileId: unknown,
+    durationMilliseconds: unknown): FileSource {
+    const elements = {
+        track: expectElement(track, HTMLElement, "track"),
+        canvas: expectElement(canvas, HTMLCanvasElement, "canvas"),
+        playhead: expectElement(playhead, HTMLElement, "playhead"),
+        clock: expectElement(clock, HTMLElement, "clock"),
+        video: expectElement(video, HTMLVideoElement, "video"),
+    };
+    const id = expectString(fileId, "fileId");
+    const duration = expectNumber(durationMilliseconds, "durationMilliseconds");
+    if (desktopHost !== undefined) {
+        return timeline.attachTimeline(elements, hostedFileUrl(id), duration, () => undefined);
+    }
+    const url = URL.createObjectURL(files.getFile(id));
+    return timeline.attachTimeline(elements, url, duration, () => {
+        URL.revokeObjectURL(url);
+    });
+}
+
 export function showPreview(video: unknown, fileId: unknown): void {
     const videoElement = expectElement(video, HTMLVideoElement, "video");
     const id = expectString(fileId, "fileId");
     if (desktopHost === undefined) {
         files.showPreview(videoElement, id);
     } else {
-        files.showHostedPreview(videoElement, new URL(`bridge/files/${encodeURIComponent(id)}`, document.baseURI).href);
+        files.showHostedPreview(videoElement, hostedFileUrl(id));
     }
 }
 

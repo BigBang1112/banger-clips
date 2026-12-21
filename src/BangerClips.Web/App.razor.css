@@ -1,0 +1,87 @@
+.bar {
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
+    align-items: center;
+    gap: 0.5rem 1rem;
+    padding: 0.6rem 1.25rem;
+    border-bottom: 1px solid var(--color-border);
+    background: var(--color-surface-secondary);
+}
+
+.brand,
+.tools {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+    .brand h1 {
+        margin: 0;
+        font-size: 1.2rem;
+        font-weight: 600;
+    }
+
+.tools {
+    justify-content: flex-end;
+}
+
+.workspaces ::deep .reu-list-item {
+    padding: 0.45rem 1rem;
+    cursor: pointer;
+}
+
+    /* The list keeps its items inside a rounded border, which would cut off an outline drawn around them. */
+    .workspaces ::deep .reu-list-item:focus-visible {
+        outline-offset: -2px;
+    }
+
+.notice {
+    --badge-color: var(--color-link);
+}
+
+.app ::deep .content {
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 1500px;
+    margin: 0 auto;
+    padding: 1rem 1.25rem 2rem;
+}
+
+.settings {
+    inset: 3.6rem 1.25rem auto auto;
+    box-sizing: border-box;
+    width: min(27rem, calc(100vw - 2.5rem));
+    max-height: calc(100dvh - 5rem);
+    padding: 1.25rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    background: var(--color-modal-surface);
+    box-shadow: var(--shadow-popover);
+    color: var(--color-text-primary);
+    overflow-y: auto;
+}
+
+    .settings:popover-open {
+        display: grid;
+        gap: 1.25rem;
+    }
+
+@media (max-width: 700px) {
+    .bar {
+        grid-template-columns: 1fr auto;
+        padding-inline: 0.75rem;
+    }
+
+    .workspaces {
+        grid-row: 2;
+        grid-column: 1 / -1;
+    }
+
+        .workspaces ::deep .reu-list-item {
+            flex: 1;
+        }
+
+    .app ::deep .content {
+        padding-inline: 0.75rem;
+    }
+}

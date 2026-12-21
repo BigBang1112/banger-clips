@@ -39,7 +39,7 @@ public sealed class FolderCleanupTests
         await Assertions.Expect(review.GetByLabel("Keep until")).ToHaveValueAsync("0:03.500");
         await review.GetByLabel("Keep until").FillAsync("4");
         await review.GetByLabel("Keep until").PressAsync("Tab");
-        await Assertions.Expect(review).ToContainTextAsync("Length 0:04.000");
+        await Assertions.Expect(review).ToContainTextAsync("Keeping 0:04.000");
         await review.GetByRole(AriaRole.Button, new() { Name = "Approve" }).ClickAsync();
         await Assertions.Expect(editor.ClipRow(Outro).GetByTestId("clip-status"))
             .ToHaveTextAsync("Approved", new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
