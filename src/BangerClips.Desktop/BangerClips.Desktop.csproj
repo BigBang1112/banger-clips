@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="PhotinoX" />
+    <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
+    <ProjectReference Include="../BangerClips.Web/BangerClips.Web.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+
+  <Target Name="PublishEditorAssets" AfterTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <EditorPublishDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'editor-publish'))</EditorPublishDirectory>
+    </PropertyGroup>
+    <RemoveDir Directories="$(EditorPublishDirectory)" />
+    <MSBuild Projects="../BangerClips.Web/BangerClips.Web.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(EditorPublishDirectory)"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;PublishAot;PublishTrimmed;NoBuild;OutputPath" />
+    <ItemGroup>
+      <PublishedEditorAsset Include="$(EditorPublishDirectory)wwwroot/**/*" />
+      <ResolvedFileToPublish Include="@(PublishedEditorAsset)">
+        <RelativePath>wwwroot/%(PublishedEditorAsset.RecursiveDir)%(PublishedEditorAsset.Filename)%(PublishedEditorAsset.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
+</Project>

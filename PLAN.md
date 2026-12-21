@@ -19,8 +19,8 @@ BangerClips is a local video trimmer for people who collect clips and want to re
 ## Build and TypeScript
 
 - Target .NET 11 and C# 15. Pin a compatible stable SDK in `global.json`, use central NuGet versions and locked restores, and enable nullable references, analyzers, and warnings as errors.
-- Write app-owned browser modules, workers, interop, and Playwright tests in TypeScript. Build the browser code as ES modules and include the output in the Blazor publish. Pin the toolchain, commit the npm lockfile, and use `npm ci`.
-- Enable `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use the correct DOM, Web Worker, and Node.js types for each runtime. Run `tsc --noEmit` and type-aware ESLint in CI, including checks for explicit `any`, unsafe assignments or calls, and unhandled promises. [TypeScript compiler options](https://www.typescriptlang.org/tsconfig/), [typescript-eslint configurations](https://typescript-eslint.io/users/configs/#strict-type-checked).
+- Write app-owned browser modules, workers, and interop in TypeScript. Use Bun to build browser entry points as ES modules and minify them for Release. Feed the generated assets into the Blazor publish so it can fingerprint, compress, and package them. Pin Bun, commit `bun.lock`, and use `bun install --frozen-lockfile` when adding the first app-owned modules. [Bun bundler](https://bun.sh/docs/bundler).
+- Enable `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use DOM types for browser interop and Web Worker types for workers. Run `tsc --noEmit` and type-aware ESLint in CI for those modules, including checks for explicit `any`, unsafe assignments or calls, and unhandled promises. [TypeScript compiler options](https://www.typescriptlang.org/tsconfig/), [typescript-eslint configurations](https://typescript-eslint.io/users/configs/#strict-type-checked).
 - Use typed request and result shapes for Blazor interop, worker messages, the PhotinoX bridge, and WebMCP. Validate incoming payloads as `unknown` before using them. Pass IDs, timing, and status across Blazor interop and keep video bytes in the file and worker layer.
 
 ## FFmpeg WebAssembly
@@ -52,7 +52,7 @@ BangerClips is a local video trimmer for people who collect clips and want to re
 
 ## Reuniverse UI
 
-- Use `Reuniverse.Razor` for the layout, theme, and controls. Match the timeline and trim handles to the library's typography, colors, and focus treatment. [Reuniverse source](https://github.com/BigBang1112/reuniverse).
+- Use `Reuniverse.Razor` for the layout, theme, and controls, including the minified stylesheet and theme script from its package. Match the timeline and trim handles to the library's typography, colors, and focus treatment. [Reuniverse source](https://github.com/BigBang1112/reuniverse).
 - Keep two entry points, **Trim video** and **Clean up folder**. Give the preview and timeline priority, keep export controls nearby, and make the trim handles keyboard accessible.
 
 ## Build order and verification
@@ -67,5 +67,5 @@ BangerClips is a local video trimmer for people who collect clips and want to re
    - Exercise WebMCP in a supported browser and stdio MCP from a real client in the packaged app. Check that tools update the live draft and still require user confirmation before exporting.
 
 - Use TUnit for trim ranges, suggestion rules, size calculations, and export validation.
-- Run TypeScript Playwright tests against the published app in CI. Use Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation. Cover nested folder import, keyboard editing, and an export that fits the exact byte cap. Smoke-test Firefox and WebKit for the browser fallback. [Playwright projects](https://playwright.dev/docs/test-projects), [Testing a published site](https://playwright.dev/docs/test-webserver).
+- Run C# browser tests with TUnit and Playwright for .NET against the published app in CI. Use Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation. Cover nested folder import, keyboard editing, and an export that fits the exact byte cap. Smoke-test Firefox and WebKit for the browser fallback. [Playwright for .NET](https://playwright.dev/dotnet/docs/library).
 - Smoke-test the packaged PhotinoX app separately for native folder selection, offline rendering, and the stdio connection.

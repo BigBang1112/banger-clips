@@ -1,0 +1,18 @@
+<PageTitle>BangerClips</PageTitle>
+
+<ReuMain>
+    <ReuContainer>
+        <h1>BangerClips</h1>
+        <div role="group" aria-label="Workspace">
+            <ReuButton Active="@(!folderSelected)" OnClick="@(() => folderSelected = false)"
+                       aria-pressed="@(!folderSelected ? "true" : "false")">Trim video</ReuButton>
+            <ReuButton Active="@folderSelected" OnClick="@(() => folderSelected = true)"
+                       aria-pressed="@(folderSelected ? "true" : "false")">Clean up folder</ReuButton>
+        </div>
+        <p role="status">@(folderSelected ? "Folder cleanup is in development." : "Video trimming is in development.")</p>
+    </ReuContainer>
+</ReuMain>
+
+@code {
+    private bool folderSelected;
+}

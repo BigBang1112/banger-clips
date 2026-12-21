@@ -1,0 +1,24 @@
+{
+  "version": 2,
+  "dependencies": {
+    "net11.0": {
+      "PhotinoX": {
+        "type": "Direct",
+        "requested": "[5.6.0, )",
+        "resolved": "5.6.0",
+        "contentHash": "kNPmWQtIZMg55ucFBM8QE8dhEeknw2iTIkGpjjgeLrrN5K636elKNuZ5l7jiIqGS8U+N/UZfrXPdQhpwcpma/w==",
+        "dependencies": {
+          "PhotinoX.Native": "5.6.0"
+        }
+      },
+      "PhotinoX.Native": {
+        "type": "Transitive",
+        "resolved": "5.6.0",
+        "contentHash": "y+LLFitjnDLvlfjuUWZjqRfl/71FpkPSy4BeGt2BKIo/M5NKj3SdArgQl0zun4MUuYkqUsnNbkcponu1/Timew=="
+      },
+      "bangerclips.core": {
+        "type": "Project"
+      }
+    }
+  }
+}

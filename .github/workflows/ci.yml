@@ -1,0 +1,24 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: global.json
+      - run: dotnet restore --locked-mode
+      - run: dotnet build -c Release --no-restore
+      - run: dotnet run --project tests/BangerClips.Core.Tests -c Release --no-build
+      - run: dotnet publish src/BangerClips.Web -c Release --no-restore -o artifacts/web
+      - run: dotnet publish src/BangerClips.Desktop -c Release --no-restore -o artifacts/desktop
+      - run: ./tests/BangerClips.Web.Tests/bin/Release/net11.0/playwright.ps1 install chromium --only-shell
+      - run: dotnet run --project tests/BangerClips.Web.Tests -c Release --no-build

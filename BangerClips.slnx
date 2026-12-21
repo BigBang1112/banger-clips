@@ -1,0 +1,12 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/BangerClips.Core/BangerClips.Core.csproj" />
+    <Project Path="src/BangerClips.Desktop/BangerClips.Desktop.csproj" />
+    <Project Path="src/BangerClips.Mcp/BangerClips.Mcp.csproj" />
+    <Project Path="src/BangerClips.Web/BangerClips.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/BangerClips.Core.Tests/BangerClips.Core.Tests.csproj" />
+    <Project Path="tests/BangerClips.Web.Tests/BangerClips.Web.Tests.csproj" />
+  </Folder>
+</Solution>
