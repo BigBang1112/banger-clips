@@ -5,8 +5,23 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <EnableNETAnalyzers>true</EnableNETAnalyzers>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+    <MeziantouAnalysisMode>None</MeziantouAnalysisMode>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1901;NU1902</WarningsNotAsErrors>
+    <NuGetAudit>true</NuGetAudit>
+    <NuGetAuditMode>all</NuGetAuditMode>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
-    <RestoreLockedMode>true</RestoreLockedMode>
+    <!-- A build for one host platform restores other packages, so it keeps its own lock file out of the committed ones
+         that development builds restore against. Blazor WebAssembly always uses browser-wasm as its normal lock file. -->
+    <NuGetLockFilePath Condition="'$(RuntimeIdentifier)' != '' and '$(RuntimeIdentifier)' != 'browser-wasm'">obj/packages.$(RuntimeIdentifier).lock.json</NuGetLockFilePath>
+    <!-- BangerClips's text is English; this leaves out translated satellite assemblies from packages. -->
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
+
+  <ItemGroup>
+    <CompilerVisibleProperty Include="RootNamespace" />
+    <CompilerVisibleProperty Include="ProjectDir" />
+    <AdditionalFiles Include="$(MSBuildThisFileDirectory)BannedSyntaxes.SourceLayout.txt" />
+  </ItemGroup>
 </Project>

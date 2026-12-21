@@ -6,6 +6,9 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" />
     <PackageReference Include="ModelContextProtocol" />
+    <!-- Stdout carries the MCP channel, so nothing else may write to it. -->
+    <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
+    <AdditionalFiles Include="BannedSymbols.txt" />
     <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
   </ItemGroup>
 </Project>

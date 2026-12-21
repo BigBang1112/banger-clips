@@ -20,7 +20,12 @@ builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0
 
 await using var server = builder.Build();
 server.UseDefaultFiles();
-server.UseStaticFiles();
+// The bundled editor includes files the default content types skip, such as the ICU .dat data.
+server.UseStaticFiles(new StaticFileOptions
+{
+    ServeUnknownFileTypes = true,
+    DefaultContentType = "application/octet-stream"
+});
 await server.StartAsync();
 
 var editorUri = new Uri(server.Urls.Single());

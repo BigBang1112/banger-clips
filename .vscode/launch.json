@@ -1,0 +1,29 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Web (Edge)",
+      "type": "msedge",
+      "request": "launch",
+      "url": "http://127.0.0.1:5180/",
+      "webRoot": "${workspaceFolder}/src/BangerClips.Web/wwwroot",
+      "preLaunchTask": "run: web",
+      "postDebugTask": "stop: web"
+    },
+    {
+      "name": "Desktop",
+      "type": "coreclr",
+      "request": "launch",
+      "program": "${workspaceFolder}/artifacts/desktop-debug/BangerClips.Desktop.dll",
+      "cwd": "${workspaceFolder}/artifacts/desktop-debug",
+      "console": "internalConsole",
+      "preLaunchTask": "publish: desktop (debug)"
+    },
+    {
+      "name": "Attach to MCP server",
+      "type": "coreclr",
+      "request": "attach",
+      "processId": "${command:pickProcess}"
+    }
+  ]
+}

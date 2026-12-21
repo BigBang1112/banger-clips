@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "options": {
+    "cwd": "${workspaceFolder}"
+  },
+  "tasks": [
+    {
+      "label": "Build BangerClips",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "build",
+        "BangerClips.slnx",
+        "--configuration",
+        "Debug",
+        "-p:RestoreLockedMode=true",
+        "-p:GenerateFullPaths=true"
+      ],
+      "group": {
+        "kind": "build",
+        "isDefault": true
+      },
+      "problemMatcher": "$msCompile"
+    },
+    {
+      "label": "Test BangerClips (Unit)",
+      "type": "process",
+      "command": "dotnet",
+      "args": [
+        "test",
+        "--project",
+        "tests/BangerClips.Core.Tests",
+        "--configuration",
+        "Debug",
+        "--no-build"
+      ],
+      "dependsOn": "Build BangerClips",
+      "group": {
+        "kind": "test",
+        "isDefault": true
+      },
+      "problemMatcher": []
+    }
+  ]
+}

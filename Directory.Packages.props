@@ -5,11 +5,16 @@
   <ItemGroup>
     <PackageVersion Include="Microsoft.AspNetCore.Components.Gateway" Version="11.0.1" />
     <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="Microsoft.Extensions.Hosting" Version="11.0.1" />
     <PackageVersion Include="Microsoft.Playwright" Version="1.64.1" />
     <PackageVersion Include="ModelContextProtocol" Version="2.2.0" />
     <PackageVersion Include="PhotinoX" Version="5.6.0" />
     <PackageVersion Include="Reuniverse.Razor" Version="0.13.0" />
     <PackageVersion Include="TUnit" Version="1.91.1" />
+    <GlobalPackageReference Include="Meziantou.Analyzer" Version="[3.0.344]"
+                            IncludeAssets="build;analyzers" PrivateAssets="all" />
+    <GlobalPackageReference Include="Microsoft.VisualStudio.Threading.Analyzers" Version="18.13.4"
+                            IncludeAssets="analyzers" PrivateAssets="all" />
   </ItemGroup>
 </Project>

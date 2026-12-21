@@ -1,18 +1,20 @@
 using System.Collections.Concurrent;
 using System.Net;
+using BangerClips.Web.Tests.Support;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Playwright;
 
-namespace BangerClips.Web.Tests;
+namespace BangerClips.Web.Tests.Integration;
 
-public class PublishedEditorTests
+[IntegrationTest]
+public sealed class PublishedEditorTests
 {
     [Test]
     [Arguments("/")]
     [Arguments("/BangerClips/")]
-    public async Task PublishedShellLoads(string basePath)
+    public async Task PublishedShellLoads(string basePath, CancellationToken cancellationToken)
     {
         var repositoryRoot = Path.GetFullPath("../../../../..", AppContext.BaseDirectory);
         var webRoot = Path.GetFullPath(
@@ -47,7 +49,7 @@ public class PublishedEditorTests
             server.Map(basePath.TrimEnd('/'), site => site.UseFileServer(fileServerOptions));
         }
 
-        await server.StartAsync();
+        await server.StartAsync(cancellationToken);
 
         using var playwright = await Playwright.CreateAsync();
         await using var browser = await playwright.Chromium.LaunchAsync(new()
