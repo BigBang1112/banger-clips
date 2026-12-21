@@ -43,9 +43,9 @@
       },
       "Microsoft.NET.Sdk.WebAssembly.Pack": {
         "type": "Direct",
-        "requested": "[11.0.0, )",
-        "resolved": "11.0.0",
-        "contentHash": "FEynzvzaX8UyUAl2Dsgs3v/cAZbCN0//V4sKhVMWxOyqEtTLosVEA1NvVbG4FZI5NB4N6u2Q/nLa179g9XvYog=="
+        "requested": "[11.0.1, )",
+        "resolved": "11.0.1",
+        "contentHash": "MJlSAho/2ERB0QmNTs/7qhZ/y9z14M7v56UAi2H4Q4ARqGWHSaXa0ROI4HRUXzzsX2o2Vl3S+BFe+1r7ieHadA=="
       },
       "Microsoft.VisualStudio.Threading.Analyzers": {
         "type": "Direct",

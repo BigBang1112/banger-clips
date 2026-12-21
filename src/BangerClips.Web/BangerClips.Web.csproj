@@ -11,4 +11,13 @@
     <PackageReference Include="Reuniverse.Razor" />
     <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
   </ItemGroup>
+
+  <!-- The SDK takes this pack's version from whichever wasm workload manifest the machine has installed, so CI runners
+       and developer machines disagree and break the locked restore. Pinning it to the ASP.NET Core version keeps the
+       lock file the same everywhere. -->
+  <Target Name="PinWebAssemblySdkPackVersion" BeforeTargets="ProcessFrameworkReferences">
+    <ItemGroup>
+      <KnownWebAssemblySdkPack WebAssemblySdkPackVersion="11.0.1" />
+    </ItemGroup>
+  </Target>
 </Project>
