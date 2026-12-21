@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Text.Json;
+using BangerClips.Core.Jobs;
+using BangerClips.Desktop.Files;
+
+namespace BangerClips.Desktop.Bridge;
+
+/// <summary>
+/// Answers the editor's requests. Only the editor's own origin is heard, and it can only name files by the IDs the
+/// user granted through a native dialog; video bytes never pass through here.
+/// </summary>
+internal sealed class BridgeHost(
+    IDesktopShell shell,
+    Uri appOrigin,
+    FileGrants grants,
+    ExportStore exports,
+    IFfmpegJobRunner runner)
+{
+    private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly JsonElement Acknowledged = JsonSerializer.SerializeToElement(true, BridgeJsonContext.Default.Boolean);
+
+    private readonly Lock sync = new();
+    private CancellationTokenSource? runningJob;
+
+    public Task HandleAsync(string message, Uri? source)
+    {
+        if (source is null ||
+            !string.Equals(source.GetLeftPart(UriPartial.Authority), appOrigin.GetLeftPart(UriPartial.Authority), StringComparison.OrdinalIgnoreCase))
+        {
+            return Task.CompletedTask;
+        }
+
+        BridgeRequest? request;
+        try
+        {
+            request = JsonSerializer.Deserialize(message, BridgeJsonContext.Default.BridgeRequest);
+        }
+        catch (JsonException)
+        {
+            return Task.CompletedTask;
+        }
+
+        return request is null ? Task.CompletedTask : RespondAsync(request);
+    }
+
+    private async Task RespondAsync(BridgeRequest request)
+    {
+        BridgeMessage reply;
+        try
+        {
+            reply = BridgeMessage.Success(request.Id, await DispatchAsync(request));
+        }
+        // Every request gets a reply, whatever went wrong, or the editor would wait for it forever.
+        catch (Exception exception)
+        {
+            reply = BridgeMessage.Failure(request.Id, exception.Message);
+        }
+
+        await SendAsync(reply);
+    }
+
+    private Task SendAsync(BridgeMessage message) =>
+        shell.SendAsync(JsonSerializer.Serialize(message, BridgeJsonContext.Default.BridgeMessage));
+
+    private async Task<JsonElement> DispatchAsync(BridgeRequest request)
+    {
+        switch (request.Type)
+        {
+            case "openFile":
+                return await OpenFileAsync();
+            case "releaseFile":
+                grants.Release(ReadId(request).Id);
+                return Acknowledged;
+            case "runJob":
+                return await RunJobAsync(request);
+            case "cancelJob":
+                CancelJob();
+                return Acknowledged;
+            case "saveOutput":
+                return await SaveOutputAsync(ReadId(request));
+            case "releaseOutput":
+                exports.Release(ReadId(request).Id);
+                return Acknowledged;
+            default:
+                throw new NotSupportedException($"The desktop host does not handle '{request.Type}'.");
+        }
+    }
+
+    private static IdPayload ReadId(BridgeRequest request) =>
+        request.Payload.Deserialize(BridgeJsonContext.Default.IdPayload) ??
+        throw new ArgumentException($"'{request.Type}' needs an ID.");
+
+    private async Task<JsonElement> OpenFileAsync()
+    {
+        var path = await shell.PickVideoAsync();
+        if (path is null)
+        {
+            return JsonSerializer.SerializeToElement(null, BridgeJsonContext.Default.OpenedFileResult);
+        }
+
+        var file = grants.Grant(path);
+        return JsonSerializer.SerializeToElement(
+            new OpenedFileResult(file.Id, file.Name, file.Size, file.ContentType),
+            BridgeJsonContext.Default.OpenedFileResult);
+    }
+
+    private async Task<JsonElement> RunJobAsync(BridgeRequest request)
+    {
+        var payload = request.Payload.Deserialize(BridgeJsonContext.Default.RunJobPayload) ??
+            throw new ArgumentException("'runJob' needs a job and an input.");
+
+        using var cancellation = new CancellationTokenSource();
+        lock (sync)
+        {
+            if (runningJob is not null)
+            {
+                throw new InvalidOperationException("Another FFmpeg job is still running.");
+            }
+
+            runningJob = cancellation;
+        }
+
+        try
+        {
+            long lastReport = 0;
+            var progress = new InlineProgress<TimeSpan>(written =>
+            {
+                var now = Stopwatch.GetTimestamp();
+                if (lastReport == 0 || Stopwatch.GetElapsedTime(lastReport, now) >= ProgressInterval)
+                {
+                    lastReport = now;
+                    _ = SendAsync(BridgeMessage.Progress(request.Id, written));
+                }
+            });
+
+            var result = await runner.RunAsync(payload.Job, payload.InputFileId, progress, cancellation.Token);
+            return JsonSerializer.SerializeToElement(
+                new JobOutcomeResult("completed", result), BridgeJsonContext.Default.JobOutcomeResult);
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
+        {
+            return JsonSerializer.SerializeToElement(
+                new JobOutcomeResult("cancelled", null), BridgeJsonContext.Default.JobOutcomeResult);
+        }
+        finally
+        {
+            lock (sync)
+            {
+                runningJob = null;
+            }
+        }
+    }
+
+    private void CancelJob()
+    {
+        CancellationTokenSource? job;
+        lock (sync)
+        {
+            job = runningJob;
+        }
+
+        try
+        {
+            job?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The job finished while the request was on its way.
+        }
+    }
+
+    private async Task<JsonElement> SaveOutputAsync(IdPayload payload)
+    {
+        if (!exports.TryGet(payload.Id, out var path))
+        {
+            throw new FileNotFoundException("The export is no longer available.");
+        }
+
+        var destination = await shell.PickSaveLocationAsync(payload.FileName ?? Path.GetFileName(path));
+        if (destination is null)
+        {
+            return JsonSerializer.SerializeToElement(new SaveResult(false), BridgeJsonContext.Default.SaveResult);
+        }
+
+        // Saving never replaces a file, so an original cannot be lost before the export has been checked.
+        if (File.Exists(destination))
+        {
+            throw new IOException($"{Path.GetFileName(destination)} already exists. Choose a new name; BangerClips never replaces files.");
+        }
+
+        await Task.Run(() => File.Copy(path, destination, overwrite: false));
+        return JsonSerializer.SerializeToElement(new SaveResult(true), BridgeJsonContext.Default.SaveResult);
+    }
+}

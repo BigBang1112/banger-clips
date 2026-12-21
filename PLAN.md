@@ -85,7 +85,7 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 
 - `BangerClips.Core` defines each probe, detection, and render as a job: inputs, arguments, expected outputs, and verification checks.
 - Runners report progress, cancellation, and results through one contract, so both platforms produce the same cut points, effective ranges, and size estimates.
-- Pin the same FFmpeg release for native builds and the ffmpeg.wasm core; CI runs the same render cases on both runners.
+- Pin each runner's FFmpeg on its own: the ffmpeg.wasm 0.12 cores are FFmpeg 5.1, and desktop ships a current release. Both take the same jobs, and CI runs the same render cases on both runners, comparing cut points and ranges within a tolerance. For example, FFmpeg 8 hides the AAC encoder delay through the MP4 edit list, so it reads the 4.022 s test clip as 4.000 s.
 - Start with MP4/MOV, H.264 video, and AAC audio where present. Verify supported tracks and preview behavior with real files.
 - Include each FFmpeg build's required notices and source materials. BangerClips is GPLv3, so GPL builds (such as with x264) are compatible. [FFmpeg licensing](https://ffmpeg.org/legal.html)
 
@@ -112,6 +112,8 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 - **Binaries**
   - Ship pinned `ffmpeg` and `ffprobe` for each runtime in the desktop package.
   - Build them in CI, or download pinned builds checked against recorded SHA-256 hashes.
+  - Windows: the BtbN `win64-gpl-shared` build of FFmpeg 8.1.4, pinned by release tag and SHA-256 in `BangerClips.Desktop.csproj`, cached under `artifacts/cache/ffmpeg`. Mirror the archive to this repository's GitHub releases, because BtbN prunes old autobuilds.
+  - Move to a new FFmpeg release only after the 72-hour cooldown, and right away for security releases.
   - Run them as separate processes; don't link FFmpeg.
 - **Running jobs**
   - One job at a time.
@@ -225,7 +227,7 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 - **Coverage**
   - Cobertura line coverage with `coverage.config`; reports from `dotnet-reportgenerator-globaltool` pinned in `dotnet-tools.json`.
   - CI verifies formatting (`dotnet format whitespace`), locked restores, and at least 75% line coverage across the tested .NET assemblies.
-  - Add `BangerClips.Desktop` and `BangerClips.Mcp` to coverage as their logic and tests land.
+  - Core and Desktop are covered, merged into one report; add `BangerClips.Mcp` once its logic and tests land.
 - **Browser tests** [Playwright for .NET](https://playwright.dev/dotnet/docs/library)
   - TUnit with Playwright for .NET against the published app in CI.
   - Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation.
@@ -233,5 +235,6 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - Cover nested folder import, keyboard editing, and an export that fits the exact byte cap.
   - Smoke-test Firefox and WebKit for the browser fallback.
 - **Desktop tests**
-  - CI runs the shared render cases through the native runner and checks that cut points, effective ranges, and verification results match the ffmpeg.wasm runs.
+  - CI runs the shared render cases through the native runner and checks that cut points, effective ranges, and verification results match the ffmpeg.wasm runs within a tolerance.
+  - Bridge tests send the editor page's requests to the host with a stand-in window: origin checks, file grants, saving without replacing files, and cancellation.
   - Smoke-test the packaged PhotinoX app for native folder selection, offline rendering with the bundled FFmpeg, and the stdio connection.

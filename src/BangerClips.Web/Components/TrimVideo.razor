@@ -13,7 +13,7 @@
         <input type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" hidden @ref="fileInput"
                aria-label="Video file" data-testid="video-input" />
         <ReuButton OnClick="OpenPickerAsync" Disabled="@Busy">Open video</ReuButton>
-        <span class="drop-note">or drop a clip here. It stays on this device.</span>
+        <span class="drop-note">@(runtime?.IsNative == true ? "The clip stays on this device." : "or drop a clip here. It stays on this device.")</span>
     </div>
 
     <div class="preview" hidden="@(file is null)">
@@ -75,9 +75,7 @@
 
     @if (runtime is not null)
     {
-        <p class="muted" data-testid="runtime">
-            FFmpeg runs on this device, @(runtime.IsMultithreaded ? "multithreaded" : "single-threaded").
-        </p>
+        <p class="muted" data-testid="runtime">@runtime.Description</p>
     }
 </section>
 
@@ -116,7 +114,17 @@
         }
     }
 
-    private async Task OpenPickerAsync() => await Editor.OpenFilePickerAsync(fileInput);
+    private async Task OpenPickerAsync()
+    {
+        try
+        {
+            await Editor.OpenFilePickerAsync(fileInput);
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The video could not be opened: {exception.Message}";
+        }
+    }
 
     [JSInvokable]
     public async Task OnFileOpened(OpenedFile opened)
@@ -258,9 +266,22 @@
 
     private async Task SaveExportAsync()
     {
-        if (export is not null && file is not null)
+        if (export is null || file is null)
         {
-            await Editor.SaveOutputAsync(export.Id, ExportNaming.TrimmedFileName(file.Name));
+            return;
+        }
+
+        var name = ExportNaming.TrimmedFileName(file.Name);
+        try
+        {
+            if (await Editor.SaveOutputAsync(export.Id, name))
+            {
+                status = $"Saved {name}. Check it before removing the original.";
+            }
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"{name} was not saved: {exception.Message}";
         }
     }
 

@@ -46,19 +46,24 @@ cd src/BangerClips.Web
 bun run check
 ```
 
-Verify formatting, run unit tests with coverage, and generate the coverage report:
+Verify formatting, run the Core and Desktop tests with coverage, and generate one report from both:
 
 ```sh
 dotnet tool restore
 dotnet format whitespace BangerClips.slnx --verify-no-changes --no-restore
 dotnet test --project tests/BangerClips.Core.Tests -c Release --no-build \
-  --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml \
-  --coverage-settings tests/BangerClips.Core.Tests/coverage.config --results-directory TestResults
-dotnet tool run reportgenerator -reports:TestResults/coverage.cobertura.xml \
-  -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub"
+  --coverage --coverage-output-format cobertura --coverage-output core.cobertura.xml \
+  --coverage-settings tests/coverage.config --results-directory TestResults
+dotnet test --project tests/BangerClips.Desktop.Tests -c Release --no-build \
+  --coverage --coverage-output-format cobertura --coverage-output desktop.cobertura.xml \
+  --coverage-settings tests/coverage.config --results-directory TestResults
+dotnet tool run reportgenerator -reports:"TestResults/*.cobertura.xml" \
+  -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub;Cobertura"
 ```
 
-The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also trim `tests/BangerClips.Web.Tests/Fixtures/sample.mp4` (4 s of H.264 and AAC with a keyframe every second) with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't. Run these commands from the repository root.
+The Desktop tests run on Windows only. Their integration tests run the bundled FFmpeg on `tests/Fixtures/sample.mp4`: they probe it, trim it, cancel a running job, and send the same requests the editor page sends over the PhotinoX bridge. They don't open a window.
+
+The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also trim `tests/Fixtures/sample.mp4` (4 s of H.264 and AAC with a keyframe every second) with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't. Run these commands from the repository root.
 
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web

@@ -86,7 +86,9 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
 
     public ValueTask CancelJobAsync() => CallAsync("cancelJob");
 
-    public ValueTask SaveOutputAsync(string outputId, string fileName) => CallAsync("saveOutput", outputId, fileName);
+    /// <returns>Whether the export was saved; <see langword="false"/> when the user cancelled the save dialog.</returns>
+    public ValueTask<bool> SaveOutputAsync(string outputId, string fileName) =>
+        CallAsync<bool>("saveOutput", outputId, fileName);
 
     public ValueTask ReleaseOutputAsync(string outputId) => CallAsync("releaseOutput", outputId);
 

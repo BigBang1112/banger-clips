@@ -1,0 +1,15 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace BangerClips.Desktop.Bridge;
+
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(BridgeRequest))]
+[JsonSerializable(typeof(BridgeMessage))]
+[JsonSerializable(typeof(RunJobPayload))]
+[JsonSerializable(typeof(IdPayload))]
+[JsonSerializable(typeof(OpenedFileResult))]
+[JsonSerializable(typeof(JobOutcomeResult))]
+[JsonSerializable(typeof(SaveResult))]
+[JsonSerializable(typeof(bool))]
+internal sealed partial class BridgeJsonContext : JsonSerializerContext;

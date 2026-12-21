@@ -1,6 +1,10 @@
 using System.Net;
+using BangerClips.Desktop.Bridge;
+using BangerClips.Desktop.Ffmpeg;
+using BangerClips.Desktop.Files;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Photino.NET;
 
 var webRoot = Path.Combine(AppContext.BaseDirectory, "wwwroot");
@@ -9,6 +13,16 @@ if (!File.Exists(Path.Combine(webRoot, "index.html")))
     Console.Error.WriteLine("Publish BangerClips.Desktop before starting it so it can load the bundled editor.");
     return 1;
 }
+
+if (!FfmpegTools.Bundled.Exist)
+{
+    Console.Error.WriteLine($"BangerClips.Desktop is missing its bundled FFmpeg at {Path.GetDirectoryName(FfmpegTools.Bundled.FfmpegPath)}.");
+    return 1;
+}
+
+var grants = new FileGrants();
+using var exports = new ExportStore();
+using var runner = new NativeJobRunner(FfmpegTools.Bundled, grants, exports);
 
 var builder = WebApplication.CreateSlimBuilder(new WebApplicationOptions
 {
@@ -34,6 +48,11 @@ server.UseStaticFiles(new StaticFileOptions
     ServeUnknownFileTypes = true,
     DefaultContentType = "application/octet-stream"
 });
+// Previews of granted files, with range requests so the video element can seek without reading the whole file.
+server.MapGet("/bridge/files/{id}", (string id) =>
+    grants.TryGet(id, out var file)
+        ? Results.File(file.Path, file.ContentType, enableRangeProcessing: true)
+        : Results.NotFound());
 await server.StartAsync();
 
 var editorUri = new Uri(server.Urls.Single());
@@ -43,5 +62,8 @@ window.NavigationStarting += (_, navigation) =>
     navigation.Cancel = !navigation.Uri.IsAbsoluteUri ||
         navigation.Uri.GetLeftPart(UriPartial.Authority) != editorUri.GetLeftPart(UriPartial.Authority);
 };
+
+var bridge = new BridgeHost(new PhotinoShell(window), editorUri, grants, exports, runner);
+window.RegisterWebMessageReceivedHandler((_, message) => _ = bridge.HandleAsync(message.Message, message.Uri));
 
 return new PhotinoApplication().Run(window);

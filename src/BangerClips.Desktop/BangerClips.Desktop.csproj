@@ -8,7 +8,35 @@
     <PackageReference Include="PhotinoX" />
     <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
     <ProjectReference Include="../BangerClips.Web/BangerClips.Web.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <InternalsVisibleTo Include="BangerClips.Desktop.Tests" />
   </ItemGroup>
+
+  <!-- The pinned FFmpeg build that ships next to the app. BtbN publishes GPL builds with recorded checksums; the
+       download is checked against the hash below before anything from it is used. -->
+  <PropertyGroup>
+    <FfmpegBuildTag>autobuild-2026-12-17-12-44</FfmpegBuildTag>
+    <FfmpegBuildName>ffmpeg-n8.1.4-42-g989534991c-win64-gpl-shared-8.1</FfmpegBuildName>
+    <FfmpegBuildSha256>397176a5d9c4932e143049ad2c5923ea7ba87f4a891a35d0eccc0effc9a245a5</FfmpegBuildSha256>
+    <FfmpegDownloadUrl Condition="'$(FfmpegDownloadUrl)' == ''">https://github.com/BtbN/FFmpeg-Builds/releases/download/$(FfmpegBuildTag)/$(FfmpegBuildName).zip</FfmpegDownloadUrl>
+    <FfmpegCacheDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)', '..', '..', 'artifacts', 'cache', 'ffmpeg'))</FfmpegCacheDirectory>
+    <FfmpegArchive>$(FfmpegCacheDirectory)$(FfmpegBuildName).zip</FfmpegArchive>
+    <FfmpegExtractDirectory>$(FfmpegCacheDirectory)$(FfmpegBuildName)/</FfmpegExtractDirectory>
+  </PropertyGroup>
+
+  <Target Name="FetchFfmpeg" Condition="'$(DesignTimeBuild)' != 'true'" BeforeTargets="AssignTargetPaths">
+    <Error Condition="!$([MSBuild]::IsOSPlatform('Windows'))"
+           Text="BangerClips.Desktop only bundles a Windows FFmpeg build so far." />
+    <DownloadFile Condition="!Exists('$(FfmpegArchive)')" SourceUrl="$(FfmpegDownloadUrl)"
+                  DestinationFolder="$(FfmpegCacheDirectory)" DestinationFileName="$(FfmpegBuildName).zip" Retries="2" />
+    <VerifyFileHash File="$(FfmpegArchive)" Algorithm="SHA256" Hash="$(FfmpegBuildSha256)" />
+    <Unzip Condition="!Exists('$(FfmpegExtractDirectory)bin/ffmpeg.exe')" SourceFiles="$(FfmpegArchive)"
+           DestinationFolder="$(FfmpegCacheDirectory)" />
+    <ItemGroup>
+      <FfmpegRuntimeFile Include="$(FfmpegExtractDirectory)bin/ffmpeg.exe;$(FfmpegExtractDirectory)bin/ffprobe.exe;$(FfmpegExtractDirectory)bin/*.dll;$(FfmpegExtractDirectory)LICENSE.txt" />
+      <None Include="@(FfmpegRuntimeFile)" Link="ffmpeg/%(Filename)%(Extension)"
+            CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    </ItemGroup>
+  </Target>
 
   <Target Name="PublishEditorAssets" AfterTargets="ComputeFilesToPublish">
     <PropertyGroup>

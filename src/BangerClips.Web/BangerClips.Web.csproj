@@ -38,13 +38,26 @@
     <StaticWebAssetFingerprintPattern Include="BangerClipsModules" Pattern="*.js" Expression="#[.{fingerprint}]!" />
   </ItemGroup>
 
-  <Target Name="InstallBunPackages" Condition="'$(DesignTimeBuild)' != 'true'"
-          Inputs="@(BunInstallInput)" Outputs="node_modules/.bangerclips-install.stamp">
-    <Exec Command="&quot;$(BunExecutable)&quot; --version" StandardOutputImportance="low" IgnoreExitCode="true">
+  <!-- Called from inside the Bun targets rather than as a dependency, so a build whose Bun output is up to date does
+       not need Bun at all. -->
+  <Target Name="CheckBun">
+    <PropertyGroup>
+      <BunRequiredVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildProjectDirectory)/package.json')), '"packageManager":\s*"bun@([^"]+)"').Groups[1].Value)</BunRequiredVersion>
+    </PropertyGroup>
+    <Exec Command="&quot;$(BunExecutable)&quot; --version" ConsoleToMsBuild="true" IgnoreExitCode="true" EchoOff="true"
+          StandardOutputImportance="low" StandardErrorImportance="low">
       <Output TaskParameter="ExitCode" PropertyName="BunVersionExitCode" />
+      <Output TaskParameter="ConsoleOutput" PropertyName="BunInstalledVersion" />
     </Exec>
     <Error Condition="'$(BunVersionExitCode)' != '0'"
-           Text="BangerClips.Web needs Bun to build its TypeScript. Install the version in package.json's packageManager field, or set BunExecutable to its path." />
+           Text="BangerClips.Web builds its TypeScript with Bun $(BunRequiredVersion), but '$(BunExecutable)' could not be run. Install Bun $(BunRequiredVersion) (https://bun.sh/docs/installation) and restart the terminal or editor so it is on PATH, or pass its location with -p:BunExecutable=&lt;path&gt;." />
+    <Warning Condition="'$(BunVersionExitCode)' == '0' and '$(BunInstalledVersion.Trim())' != '$(BunRequiredVersion)'"
+             Text="BangerClips.Web expects Bun $(BunRequiredVersion) (package.json packageManager), but '$(BunExecutable)' is $(BunInstalledVersion.Trim())." />
+  </Target>
+
+  <Target Name="InstallBunPackages" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(BunInstallInput)" Outputs="node_modules/.bangerclips-install.stamp">
+    <CallTarget Targets="CheckBun" />
     <Exec Command="&quot;$(BunExecutable)&quot; install --frozen-lockfile" />
     <Touch Files="node_modules/.bangerclips-install.stamp" AlwaysCreate="true" />
   </Target>
@@ -54,6 +67,7 @@
     <ItemGroup>
       <StaleBunBuildStamp Include="$(BaseIntermediateOutputPath)bun-build.*.stamp" />
     </ItemGroup>
+    <CallTarget Targets="CheckBun" />
     <Delete Files="@(StaleBunBuildStamp)" />
     <Exec Command="&quot;$(BunExecutable)&quot; run build $(BunBuildArguments)" />
     <Touch Files="$(BaseIntermediateOutputPath)bun-build.$(Configuration).stamp" AlwaysCreate="true" />

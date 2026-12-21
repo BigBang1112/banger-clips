@@ -40,7 +40,8 @@ export type JobOutcome =
     | { readonly status: "completed"; readonly result: JobResult }
     | { readonly status: "cancelled" };
 
-export type FfmpegCore = "core" | "core-mt";
+/** The ffmpeg.wasm core in a browser, or native FFmpeg in the desktop app. */
+export type FfmpegCore = "core" | "core-mt" | "native";
 
 export interface RuntimeInfo {
     readonly crossOriginIsolated: boolean;
@@ -50,7 +51,7 @@ export interface RuntimeInfo {
 const tools: readonly string[] = ["Ffmpeg", "Ffprobe"] satisfies FfmpegTool[];
 const argumentKinds: readonly string[] = ["Literal", "Input", "TextOutput", "FileOutput"] satisfies JobArgumentKind[];
 
-function isRecord(value: unknown): value is Record<string, unknown> {
+export function isRecord(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null;
 }
 

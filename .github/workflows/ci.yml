@@ -28,17 +28,22 @@ jobs:
       - run: dotnet build BangerClips.slnx --configuration Release --no-restore
       - run: >
           dotnet test --project tests/BangerClips.Core.Tests --configuration Release --no-build
-          --coverage --coverage-output-format cobertura --coverage-output coverage.cobertura.xml
-          --coverage-settings tests/BangerClips.Core.Tests/coverage.config --results-directory TestResults
+          --coverage --coverage-output-format cobertura --coverage-output core.cobertura.xml
+          --coverage-settings tests/coverage.config --results-directory TestResults
+      # Runs the FFmpeg build that the desktop app bundles, so it also checks the pinned download.
       - run: >
-          dotnet tool run reportgenerator -reports:TestResults/coverage.cobertura.xml
-          -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub"
+          dotnet test --project tests/BangerClips.Desktop.Tests --configuration Release --no-build
+          --coverage --coverage-output-format cobertura --coverage-output desktop.cobertura.xml
+          --coverage-settings tests/coverage.config --results-directory TestResults
+      - run: >
+          dotnet tool run reportgenerator -reports:"TestResults/*.cobertura.xml"
+          -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub;Cobertura"
           -title:"BangerClips on ${{ runner.os }}"
       - name: Check coverage
         shell: pwsh
         run: |
           Get-Content TestResults/coverage-report/SummaryGithub.md | Add-Content $env:GITHUB_STEP_SUMMARY
-          [xml]$coverage = Get-Content TestResults/coverage.cobertura.xml
+          [xml]$coverage = Get-Content TestResults/coverage-report/Cobertura.xml
           $line = [double]$coverage.coverage.'line-rate' * 100
           $minimum = 75
           if ($line -lt $minimum) {

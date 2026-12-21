@@ -75,13 +75,21 @@ export function showPreview(video: HTMLVideoElement, fileId: string): void {
     video.src = url;
 }
 
+/** Previews a file the desktop host serves, which is not a browser file and needs no object URL. */
+export function showHostedPreview(video: HTMLVideoElement, url: string): void {
+    clearPreview(video);
+    video.src = url;
+}
+
 export function clearPreview(video: HTMLVideoElement): void {
     const url = previewUrls.get(video);
     if (url !== undefined) {
-        video.removeAttribute("src");
-        video.load();
         URL.revokeObjectURL(url);
         previewUrls.delete(video);
+    }
+    if (video.hasAttribute("src")) {
+        video.removeAttribute("src");
+        video.load();
     }
 }
 
