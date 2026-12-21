@@ -1,0 +1,4 @@
+[install]
+exact = true
+# Matches the 72-hour cooldown in NuGet.Config.
+minimumReleaseAge = 259200

@@ -1,0 +1,311 @@
+@using BangerClips.Core
+@using BangerClips.Core.Jobs
+@using BangerClips.Core.Media
+@using BangerClips.Web.Interop
+@implements IAsyncDisposable
+@inject EditorModule Editor
+@inject IFfmpegJobRunner Runner
+
+<section class="trim" aria-labelledby="trim-heading">
+    <h2 id="trim-heading">Trim video</h2>
+
+    <div class="drop-zone" @ref="dropZone">
+        <input type="file" accept="video/*,.mp4,.m4v,.mov,.mkv,.webm" hidden @ref="fileInput"
+               aria-label="Video file" data-testid="video-input" />
+        <ReuButton OnClick="OpenPickerAsync" Disabled="@Busy">Open video</ReuButton>
+        <span class="drop-note">or drop a clip here. It stays on this device.</span>
+    </div>
+
+    <div class="preview" hidden="@(file is null)">
+        <video controls preload="metadata" @ref="video" aria-label="Preview"></video>
+    </div>
+
+    @if (file is not null)
+    {
+        <p class="file-name">@file.Name <span class="muted">(@FormatBytes(file.Size))</span></p>
+    }
+
+    @if (probe is not null)
+    {
+        <dl class="details" aria-label="Video details">
+            <dt>Duration</dt>
+            <dd data-testid="duration">@Timestamps.Format(probe.DurationMilliseconds)</dd>
+            <dt>Streams</dt>
+            <dd>@string.Join(", ", probe.Streams.Select(DescribeStream))</dd>
+        </dl>
+
+        <fieldset class="range" disabled="@Busy">
+            <legend>Kept range</legend>
+            <label>
+                Start
+                <input type="text" inputmode="decimal" @bind="startText" @bind:event="oninput" aria-describedby="range-help" />
+            </label>
+            <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: true)">Use current frame</ReuButton>
+            <label>
+                End
+                <input type="text" inputmode="decimal" @bind="endText" @bind:event="oninput" aria-describedby="range-help" />
+            </label>
+            <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: false)">Use current frame</ReuButton>
+            <p id="range-help" class="muted">Seconds, or minutes and seconds such as 1:05.250.</p>
+        </fieldset>
+
+        <div class="actions">
+            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportAsync" Disabled="@Busy">Export, keep original quality</ReuButton>
+            @if (jobCancellation is not null)
+            {
+                <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+                <progress max="@ExpectedOutputMilliseconds" value="@progressMilliseconds" aria-label="Export progress"></progress>
+            }
+            @if (export is not null)
+            {
+                <ReuButton OnClick="SaveExportAsync">Save @ExportNaming.TrimmedFileName(file!.Name)</ReuButton>
+            }
+        </div>
+    }
+
+    <p role="status" class="status" data-testid="status">@status</p>
+
+    @if (failureLog is { Length: > 0 })
+    {
+        <details class="failure-log">
+            <summary>FFmpeg log</summary>
+            <pre data-testid="ffmpeg-log">@failureLog</pre>
+        </details>
+    }
+
+    @if (runtime is not null)
+    {
+        <p class="muted" data-testid="runtime">
+            FFmpeg runs on this device, @(runtime.IsMultithreaded ? "multithreaded" : "single-threaded").
+        </p>
+    }
+</section>
+
+@code {
+    private ElementReference fileInput;
+    private ElementReference dropZone;
+    private ElementReference video;
+    private DotNetObjectReference<TrimVideo>? selfReference;
+    private IJSObjectReference? fileSource;
+
+    private OpenedFile? file;
+    private MediaProbe? probe;
+    private string startText = string.Empty;
+    private string endText = string.Empty;
+    private string status = "Open a video to trim it.";
+    private RuntimeInfo? runtime;
+    private CancellationTokenSource? jobCancellation;
+    private long progressMilliseconds;
+    private TrimRange? exportRange;
+    private JobOutputFile? export;
+    private bool probing;
+    private string? failureLog;
+
+    private bool Busy => probing || jobCancellation is not null;
+
+    private long ExpectedOutputMilliseconds => Math.Max(1, exportRange?.DurationMilliseconds ?? 1);
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            selfReference = DotNetObjectReference.Create(this);
+            fileSource = await Editor.AttachFileSourceAsync(fileInput, dropZone, selfReference);
+            runtime = await Editor.DescribeRuntimeAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task OpenPickerAsync() => await Editor.OpenFilePickerAsync(fileInput);
+
+    [JSInvokable]
+    public async Task OnFileOpened(OpenedFile opened)
+    {
+        if (Busy)
+        {
+            await Editor.ReleaseFileAsync(opened.Id);
+            return;
+        }
+
+        await ReleaseExportAsync();
+        if (file is not null)
+        {
+            await Editor.ReleaseFileAsync(file.Id);
+        }
+
+        file = opened;
+        probe = null;
+        probing = true;
+        status = $"Reading {opened.Name}…";
+        failureLog = null;
+        StateHasChanged();
+
+        await Editor.ShowPreviewAsync(video, opened.Id);
+        try
+        {
+            var result = await Runner.RunAsync(FfmpegJobs.Probe(), opened.Id, progress: null, CancellationToken.None);
+            if (!result.Succeeded || !result.TextOutputs.TryGetValue(FfmpegJobs.ProbeOutput, out var json))
+            {
+                status = $"{opened.Name} could not be read as a video (FFprobe exit code {result.ExitCode}).";
+                failureLog = result.Log;
+                return;
+            }
+
+            probe = MediaProbe.Parse(json);
+            startText = Timestamps.Format(0);
+            endText = Timestamps.Format(probe.DurationMilliseconds);
+            status = probe.HasVideo ? "Choose the range to keep, then export it." : $"{opened.Name} has no video stream.";
+        }
+        catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
+        {
+            status = $"{opened.Name} could not be read: {exception.Message}";
+        }
+        finally
+        {
+            probing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task UsePreviewPositionAsync(bool isStart)
+    {
+        var position = Timestamps.Format(await Editor.GetPreviewPositionAsync(video));
+        if (isStart)
+        {
+            startText = position;
+        }
+        else
+        {
+            endText = position;
+        }
+    }
+
+    private bool TryReadRange(out TrimRange? range)
+    {
+        range = null;
+        if (probe is null)
+        {
+            return false;
+        }
+
+        if (!Timestamps.TryParse(startText, out var start) || !Timestamps.TryParse(endText, out var end))
+        {
+            status = "Enter the start and end as seconds or as minutes and seconds.";
+            return false;
+        }
+
+        end = Math.Min(end, probe.DurationMilliseconds);
+        if (end <= start)
+        {
+            status = "The end must come after the start.";
+            return false;
+        }
+
+        range = new TrimRange(start, end);
+        return true;
+    }
+
+    private async Task ExportAsync()
+    {
+        if (file is null || !TryReadRange(out var range) || range is null)
+        {
+            return;
+        }
+
+        await ReleaseExportAsync();
+        exportRange = range;
+        progressMilliseconds = 0;
+        jobCancellation = new CancellationTokenSource();
+        status = $"Exporting {Timestamps.Format(range.StartMilliseconds)} to {Timestamps.Format(range.EndMilliseconds)}…";
+        failureLog = null;
+
+        var progress = new Progress<TimeSpan>(written =>
+        {
+            progressMilliseconds = Math.Min((long)written.TotalMilliseconds, ExpectedOutputMilliseconds);
+            StateHasChanged();
+        });
+
+        try
+        {
+            var job = FfmpegJobs.StreamCopyTrim(range, "export" + ExportNaming.ContainerExtension(file.Name));
+            var result = await Runner.RunAsync(job, file.Id, progress, jobCancellation.Token);
+            if (!result.Succeeded || result.Files.Count != 1)
+            {
+                status = $"The export failed (FFmpeg exit code {result.ExitCode}).";
+                failureLog = result.Log;
+                return;
+            }
+
+            export = result.Files[0];
+            status = $"Exported {FormatBytes(export.Bytes)}, {FormatSavings(file.Size, export.Bytes)}. Save it, then check it before removing the original.";
+        }
+        catch (OperationCanceledException)
+        {
+            status = "Export cancelled.";
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The export failed: {exception.Message}";
+        }
+        finally
+        {
+            jobCancellation.Dispose();
+            jobCancellation = null;
+        }
+    }
+
+    private void CancelExport() => jobCancellation?.Cancel();
+
+    private async Task SaveExportAsync()
+    {
+        if (export is not null && file is not null)
+        {
+            await Editor.SaveOutputAsync(export.Id, ExportNaming.TrimmedFileName(file.Name));
+        }
+    }
+
+    private async Task ReleaseExportAsync()
+    {
+        if (export is not null)
+        {
+            await Editor.ReleaseOutputAsync(export.Id);
+            export = null;
+        }
+    }
+
+    private static string DescribeStream(MediaStreamInfo stream) => stream switch
+    {
+        { Width: { } width, Height: { } height } => $"{stream.CodecName ?? stream.CodecType} {width}×{height}",
+        _ => stream.CodecName ?? stream.CodecType
+    };
+
+    private static string FormatBytes(long bytes) => bytes switch
+    {
+        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.00} GiB",
+        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MiB",
+        >= 1L << 10 => $"{bytes / (double)(1L << 10):0} KiB",
+        _ => $"{bytes} bytes"
+    };
+
+    private static string FormatSavings(long originalBytes, long exportBytes) =>
+        exportBytes < originalBytes ? $"{FormatBytes(originalBytes - exportBytes)} smaller" : "no smaller than the original";
+
+    public async ValueTask DisposeAsync()
+    {
+        jobCancellation?.Cancel();
+        if (fileSource is not null)
+        {
+            try
+            {
+                await fileSource.InvokeVoidAsync("dispose");
+                await fileSource.DisposeAsync();
+            }
+            catch (JSException)
+            {
+                // The page is going away, so its listeners go with it.
+            }
+        }
+
+        selfReference?.Dispose();
+    }
+}

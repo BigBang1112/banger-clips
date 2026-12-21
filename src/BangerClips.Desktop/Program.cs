@@ -19,6 +19,14 @@ builder.Configuration["AllowedHosts"] = IPAddress.Loopback.ToString();
 builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
 
 await using var server = builder.Build();
+// Cross-origin isolation lets the editor load the multithreaded FFmpeg core. Every asset is served from this
+// origin, so requiring CORP blocks nothing.
+server.Use((context, next) =>
+{
+    context.Response.Headers["Cross-Origin-Opener-Policy"] = "same-origin";
+    context.Response.Headers["Cross-Origin-Embedder-Policy"] = "require-corp";
+    return next(context);
+});
 server.UseDefaultFiles();
 // The bundled editor includes files the default content types skip, such as the ICU .dat data.
 server.UseStaticFiles(new StaticFileOptions

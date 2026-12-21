@@ -1,0 +1,99 @@
+using BangerClips.Core.Jobs;
+using BangerClips.Core.Tests.Support;
+
+namespace BangerClips.Core.Tests.Unit;
+
+[UnitTest]
+public sealed class FfmpegJobsTests
+{
+    private static string[] CommandLine(FfmpegJob job) =>
+        job.Arguments.Select(argument => argument.Kind switch
+        {
+            JobArgumentKind.Literal => argument.Value,
+            JobArgumentKind.Input => "<input>",
+            _ => $"<{argument.Value}>"
+        }).ToArray();
+
+    [Test]
+    public async Task Probe_Always_WritesJsonFormatAndStreamsToTextOutput()
+    {
+        // Act
+        var job = FfmpegJobs.Probe();
+
+        // Assert
+        await Assert.That(job.Tool).IsEqualTo(FfmpegTool.Ffprobe);
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+            ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "<input>", "-o", "<probe.json>"]);
+        await Assert.That(job.TextOutputs).IsEquivalentTo([FfmpegJobs.ProbeOutput]);
+        await Assert.That(job.FileOutputs).IsEmpty();
+    }
+
+    [Test]
+    public async Task StreamCopyTrim_Mp4Output_SeeksInputCopiesStreamsAndMovesIndexToFront()
+    {
+        // Arrange
+        var range = new TrimRange(1_250, 4_000);
+
+        // Act
+        var job = FfmpegJobs.StreamCopyTrim(range, "export.mp4");
+
+        // Assert
+        await Assert.That(job.Tool).IsEqualTo(FfmpegTool.Ffmpeg);
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+        [
+            "-hide_banner", "-ss", "1.250", "-i", "<input>", "-t", "2.750",
+            "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-avoid_negative_ts", "make_zero",
+            "-movflags", "+faststart", "<export.mp4>"
+        ]);
+        await Assert.That(job.FileOutputs).IsEquivalentTo(["export.mp4"]);
+        await Assert.That(job.TextOutputs).IsEmpty();
+    }
+
+    [Test]
+    public async Task StreamCopyTrim_MatroskaOutput_LeavesOutMp4Flags()
+    {
+        // Act
+        var job = FfmpegJobs.StreamCopyTrim(new TrimRange(0, 1_000), "export.mkv");
+
+        // Assert
+        await Assert.That(CommandLine(job)).DoesNotContain("-movflags");
+        await Assert.That(CommandLine(job)[^1]).IsEqualTo("<export.mkv>");
+    }
+
+    [Test]
+    [Arguments("")]
+    [Arguments(" ")]
+    public async Task StreamCopyTrim_BlankOutputName_ThrowsArgumentException(string outputName)
+    {
+        // Act & Assert
+        await Assert.That(() => FfmpegJobs.StreamCopyTrim(new TrimRange(0, 1_000), outputName)).Throws<ArgumentException>();
+    }
+
+    [Test]
+    public async Task JobArgumentFactories_EachKind_SetKindAndValue()
+    {
+        // Act
+        var literal = JobArgument.Literal("-y");
+        var input = JobArgument.Input();
+        var text = JobArgument.TextOutput("probe.json");
+        var file = JobArgument.FileOutput("clip.mp4");
+
+        // Assert
+        await Assert.That(literal).IsEqualTo(new JobArgument(JobArgumentKind.Literal, "-y"));
+        await Assert.That(input).IsEqualTo(new JobArgument(JobArgumentKind.Input, string.Empty));
+        await Assert.That(text).IsEqualTo(new JobArgument(JobArgumentKind.TextOutput, "probe.json"));
+        await Assert.That(file).IsEqualTo(new JobArgument(JobArgumentKind.FileOutput, "clip.mp4"));
+    }
+
+    [Test]
+    [Arguments(0, true)]
+    [Arguments(1, false)]
+    public async Task Succeeded_ExitCode_ReflectsZeroExit(int exitCode, bool expected)
+    {
+        // Act
+        var result = new JobResult(exitCode, new Dictionary<string, string>(), [], string.Empty);
+
+        // Assert
+        await Assert.That(result.Succeeded).IsEqualTo(expected);
+    }
+}

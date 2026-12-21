@@ -3,6 +3,9 @@
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
     <StaticWebAssetSpaFallbackEnabled>true</StaticWebAssetSpaFallbackEnabled>
     <WasmBuildNative>false</WasmBuildNative>
+    <BunExecutable Condition="'$(BunExecutable)' == ''">bun</BunExecutable>
+    <BunOutputDirectory>wwwroot/js/</BunOutputDirectory>
+    <BunBuildArguments Condition="'$(Configuration)' == 'Release'">--release</BunBuildArguments>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,4 +23,47 @@
       <KnownWebAssemblySdkPack WebAssemblySdkPackVersion="11.0.1" />
     </ItemGroup>
   </Target>
+
+  <!-- Bun writes the browser modules and the FFmpeg runtime during the build. They are added to Content only after
+       that, as files that do not exist yet when the project is evaluated would be left out of the static web assets. -->
+  <ItemGroup>
+    <Content Remove="$(BunOutputDirectory)**" />
+    <Content Remove="package.json;bun.lock;bunfig.toml;tsconfig.base.json;scripts/**;tools/**" />
+    <None Remove="$(BunOutputDirectory)**" />
+    <BunInstallInput Include="package.json;bun.lock;bunfig.toml" />
+    <BunBuildInput Include="@(BunInstallInput);tsconfig.base.json;scripts/**/*.ts;scripts/tsconfig.json;tools/**/*.ts" />
+    <Watch Include="scripts/**/*.ts" />
+    <!-- Module workers ignore the page's import map, so only the app modules get fingerprinted file names. The
+         FFmpeg worker and core files use .mjs to keep the names they are loaded by. -->
+    <StaticWebAssetFingerprintPattern Include="BangerClipsModules" Pattern="*.js" Expression="#[.{fingerprint}]!" />
+  </ItemGroup>
+
+  <Target Name="InstallBunPackages" Condition="'$(DesignTimeBuild)' != 'true'"
+          Inputs="@(BunInstallInput)" Outputs="node_modules/.bangerclips-install.stamp">
+    <Exec Command="&quot;$(BunExecutable)&quot; --version" StandardOutputImportance="low" IgnoreExitCode="true">
+      <Output TaskParameter="ExitCode" PropertyName="BunVersionExitCode" />
+    </Exec>
+    <Error Condition="'$(BunVersionExitCode)' != '0'"
+           Text="BangerClips.Web needs Bun to build its TypeScript. Install the version in package.json's packageManager field, or set BunExecutable to its path." />
+    <Exec Command="&quot;$(BunExecutable)&quot; install --frozen-lockfile" />
+    <Touch Files="node_modules/.bangerclips-install.stamp" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="BuildBunModules" Condition="'$(DesignTimeBuild)' != 'true'" DependsOnTargets="InstallBunPackages"
+          Inputs="@(BunBuildInput)" Outputs="$(BaseIntermediateOutputPath)bun-build.$(Configuration).stamp">
+    <ItemGroup>
+      <StaleBunBuildStamp Include="$(BaseIntermediateOutputPath)bun-build.*.stamp" />
+    </ItemGroup>
+    <Delete Files="@(StaleBunBuildStamp)" />
+    <Exec Command="&quot;$(BunExecutable)&quot; run build $(BunBuildArguments)" />
+    <Touch Files="$(BaseIntermediateOutputPath)bun-build.$(Configuration).stamp" AlwaysCreate="true" />
+  </Target>
+
+  <Target Name="IncludeBunModules" DependsOnTargets="BuildBunModules"
+          BeforeTargets="AssignTargetPaths;ResolveProjectStaticWebAssets">
+    <ItemGroup>
+      <Content Include="$(BunOutputDirectory)**" Exclude="@(Content)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

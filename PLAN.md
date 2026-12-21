@@ -99,7 +99,8 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - `@ffmpeg/core-mt` needs `SharedArrayBuffer`, which requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
   - All assets are self-hosted, so `require-corp` blocks nothing.
   - Prefer a host that sends the headers over a service worker that adds them, which costs a reload on first visit.
-- **Threads**: size with `load({ threads })` and lower it for jobs with many inputs; the core has a fixed pool of 64 threads.
+- **Threads**: `@ffmpeg/core-mt` 0.12 starts a fixed pool of 32 worker threads and `load()` takes no thread count, so cap FFmpeg's own `-threads` per job, lower for jobs with many inputs.
+- **Exit codes**: the 0.12 cores never set `ffprobe`'s exit code, so the web runner treats a probe that wrote all its outputs as successful.
 - **Files and jobs** [Emscripten file systems](https://emscripten.org/docs/api_reference/Filesystem-API.html), [ffmpeg.wasm limits](https://ffmpegwasm.netlify.app/docs/faq/)
   - Preview local files with object URLs.
   - Read inputs on demand with WORKERFS where supported, with a size-checked fallback; write outputs outside the read-only mount.

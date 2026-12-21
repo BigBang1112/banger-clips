@@ -2,14 +2,14 @@
 
 Local video trimming and folder cleanup. See [the project plan](PLAN.md) for the release scope and codebase quality standards.
 
-- `BangerClips.Core` defines trim ranges and shared editor commands.
-- `BangerClips.Web` builds the standalone Blazor WebAssembly app and uses the minified styles and theme script shipped by `Reuniverse.Razor`.
+- `BangerClips.Core` defines trim ranges, shared editor commands, the FFmpeg jobs both runners execute, and probe parsing.
+- `BangerClips.Web` builds the standalone Blazor WebAssembly app and uses the minified styles and theme script shipped by `Reuniverse.Razor`. Its TypeScript modules in `scripts/` handle file access, preview, and ffmpeg.wasm.
 - `BangerClips.Desktop` packages the published editor and opens it in PhotinoX using a loopback server.
 - `BangerClips.Mcp` initializes the desktop stdio companion. Tool registration and the live editor connection are upcoming.
 
 ## Build and run
 
-Use the .NET SDK pinned in `global.json`.
+Use the .NET SDK pinned in `global.json` and the Bun version in `src/BangerClips.Web/package.json` (`packageManager`). Building `BangerClips.Web` runs `bun install --frozen-lockfile` and the Bun build, which writes the browser modules and the FFmpeg cores to `wwwroot/js`. If `bun` is not on `PATH`, pass its location with `-p:BunExecutable=<path>`.
 
 ```sh
 dotnet restore BangerClips.slnx --locked-mode
@@ -25,7 +25,7 @@ In VS Code, pick a configuration in **Run and Debug**:
 
 The web configurations run `dotnet watch` with hot reload at `http://127.0.0.1:5180`, attach the JavaScript debugger, and stop the server when the session ends. C# breakpoints in the WebAssembly app are not hit, because the Blazor Gateway dev host has no WebAssembly debug proxy.
 
-Publish the static site to `artifacts/web/wwwroot`. Serve that directory over HTTPS with `.wasm` files served as `application/wasm`. When hosting under a subpath, serve the app at the trailing-slash URL.
+Publish the static site to `artifacts/web/wwwroot`. Serve that directory over HTTPS with `.wasm` files served as `application/wasm` and `.mjs` files as `text/javascript`. When hosting under a subpath, serve the app at the trailing-slash URL. A host that sends `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp` gets the multithreaded FFmpeg core; without those headers the editor uses the single-threaded one.
 
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web
@@ -39,6 +39,13 @@ dotnet publish src/BangerClips.Desktop -c Release -o artifacts/desktop
 
 ## Checks
 
+Type-check and lint the TypeScript (strict compiler options and type-aware ESLint with no warnings allowed):
+
+```sh
+cd src/BangerClips.Web
+bun run check
+```
+
 Verify formatting, run unit tests with coverage, and generate the coverage report:
 
 ```sh
@@ -51,7 +58,7 @@ dotnet tool run reportgenerator -reports:TestResults/coverage.cobertura.xml \
   -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub"
 ```
 
-The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. Run these commands from the repository root.
+The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also trim `tests/BangerClips.Web.Tests/Fixtures/sample.mp4` (4 s of H.264 and AAC with a keyframe every second) with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't. Run these commands from the repository root.
 
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web

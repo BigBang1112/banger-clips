@@ -1,0 +1,24 @@
+{
+  "name": "bangerclips-web",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.5",
+  "scripts": {
+    "build": "bun tools/build.ts",
+    "typecheck": "bunx --bun tsc -p scripts && bunx --bun tsc -p tools",
+    "lint": "bunx --bun eslint --max-warnings 0 .",
+    "check": "bun run typecheck && bun run lint"
+  },
+  "dependencies": {
+    "@ffmpeg/core": "0.12.10",
+    "@ffmpeg/core-mt": "0.12.10",
+    "@ffmpeg/ffmpeg": "0.12.15"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "@types/bun": "1.4.5",
+    "eslint": "10.17.0",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
+  }
+}

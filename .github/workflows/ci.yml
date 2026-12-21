@@ -15,6 +15,13 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: global.json
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: src/BangerClips.Web/package.json
+      - run: bun install --frozen-lockfile
+        working-directory: src/BangerClips.Web
+      - run: bun run check
+        working-directory: src/BangerClips.Web
       - run: dotnet restore BangerClips.slnx --locked-mode
       - run: dotnet tool restore
       - run: dotnet format whitespace BangerClips.slnx --verify-no-changes --no-restore

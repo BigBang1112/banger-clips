@@ -1,3 +1,5 @@
+@using BangerClips.Web.Components
+
 <PageTitle>BangerClips</PageTitle>
 
 <ReuMain>
@@ -9,7 +11,14 @@
             <ReuButton Active="@folderSelected" OnClick="@(() => folderSelected = true)"
                        aria-pressed="@(folderSelected ? "true" : "false")">Clean up folder</ReuButton>
         </div>
-        <p role="status">@(folderSelected ? "Folder cleanup is in development." : "Video trimming is in development.")</p>
+        @if (folderSelected)
+        {
+            <p role="status">Folder cleanup is in development.</p>
+        }
+        else
+        {
+            <TrimVideo />
+        }
     </ReuContainer>
 </ReuMain>
 

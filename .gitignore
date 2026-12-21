@@ -5,3 +5,4 @@ TestResults/
 *.user
 artifacts/
 node_modules/
+src/BangerClips.Web/wwwroot/js/

@@ -1,0 +1,121 @@
+.trim {
+    display: grid;
+    gap: 1rem;
+}
+
+.drop-zone {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    padding: 1.25rem;
+    border: 2px dashed var(--color-dropzone-border);
+    border-radius: 8px;
+    background: var(--color-dropzone-bg);
+    color: var(--color-dropzone-text);
+}
+
+    .drop-zone.drop-target {
+        background: var(--color-dropzone-bg-hover);
+    }
+
+.drop-note,
+.muted {
+    color: var(--color-text-muted);
+}
+
+.preview video {
+    display: block;
+    width: 100%;
+    max-height: 60vh;
+    background: #000;
+    border-radius: 8px;
+}
+
+.file-name {
+    margin: 0;
+    overflow-wrap: anywhere;
+}
+
+.details {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    gap: 0.25rem 1rem;
+    margin: 0;
+}
+
+    .details dt {
+        color: var(--color-text-secondary);
+    }
+
+    .details dd {
+        margin: 0;
+    }
+
+.range {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+}
+
+    .range label {
+        display: grid;
+        gap: 0.25rem;
+    }
+
+    .range input {
+        width: 9rem;
+        padding: 0.4rem 0.5rem;
+        border: 1px solid var(--color-input-border);
+        border-radius: 5px;
+        background: var(--color-input-bg);
+        color: var(--color-text-primary);
+        font-family: var(--font-mono), monospace;
+    }
+
+        .range input:hover {
+            border-color: var(--color-input-border-hover);
+        }
+
+        .range input:focus-visible {
+            outline: 2px solid var(--color-link);
+            outline-offset: 2px;
+        }
+
+    .range p {
+        flex-basis: 100%;
+        margin: 0;
+    }
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+    .actions progress {
+        flex: 1 1 12rem;
+    }
+
+.status {
+    margin: 0;
+    min-height: 1.5em;
+}
+
+.failure-log pre {
+    max-height: 20rem;
+    overflow: auto;
+    padding: 0.75rem;
+    border: 1px solid var(--color-border);
+    border-radius: 5px;
+    background: var(--color-surface-secondary);
+    font-family: var(--font-mono), monospace;
+    font-size: 0.85rem;
+    white-space: pre-wrap;
+}

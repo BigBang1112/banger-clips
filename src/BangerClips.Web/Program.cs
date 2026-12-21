@@ -1,8 +1,13 @@
+using BangerClips.Core.Jobs;
 using BangerClips.Web;
+using BangerClips.Web.Interop;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.AspNetCore.Components.WebAssembly.Hosting;
+using Microsoft.Extensions.DependencyInjection;
 
 var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
+builder.Services.AddSingleton<EditorModule>();
+builder.Services.AddSingleton<IFfmpegJobRunner, WasmJobRunner>();
 await builder.Build().RunAsync();
