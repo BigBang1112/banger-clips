@@ -21,6 +21,16 @@ public static class ExportNaming
 
     public static string TrimmedFileName(string sourceName) => TrimmedFileName(sourceName, ContainerExtension(sourceName));
 
+    /// <summary>Where a folder export goes under the destination: in the same folders as its source was.</summary>
+    /// <param name="sourceRelativePath">The source's path in the scanned folder, with forward slashes.</param>
+    public static string TrimmedRelativePath(string sourceRelativePath, string exportFileName)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(sourceRelativePath);
+        ArgumentException.ThrowIfNullOrEmpty(exportFileName);
+        var slash = sourceRelativePath.LastIndexOf('/');
+        return slash < 0 ? exportFileName : string.Concat(sourceRelativePath.AsSpan(0, slash + 1), exportFileName);
+    }
+
     public static string TrimmedFileName(string sourceName, string extension)
     {
         ArgumentNullException.ThrowIfNull(sourceName);

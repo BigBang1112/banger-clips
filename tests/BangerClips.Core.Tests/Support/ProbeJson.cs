@@ -7,7 +7,9 @@ namespace BangerClips.Core.Tests.Support;
 /// <summary>Writes ffprobe's JSON for a probe, so tests can script what a runner reads back.</summary>
 internal static class ProbeJson
 {
-    public static string For(long durationMilliseconds, params MediaStreamInfo[] streams) => JsonSerializer.Serialize(new
+    public static string For(long durationMilliseconds, params MediaStreamInfo[] streams) => Sized(durationMilliseconds, null, streams);
+
+    public static string Sized(long durationMilliseconds, long? sizeBytes, params MediaStreamInfo[] streams) => JsonSerializer.Serialize(new
     {
         streams = streams.Select(stream => new Dictionary<string, object?>
         {
@@ -22,7 +24,8 @@ internal static class ProbeJson
         format = new
         {
             format_name = "mov,mp4,m4a,3gp,3g2,mj2",
-            duration = (durationMilliseconds / 1000m).ToString("0.000000", CultureInfo.InvariantCulture)
+            duration = (durationMilliseconds / 1000m).ToString("0.000000", CultureInfo.InvariantCulture),
+            size = sizeBytes?.ToString(CultureInfo.InvariantCulture)
         }
     });
 

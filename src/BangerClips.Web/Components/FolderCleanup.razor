@@ -1,0 +1,617 @@
+@using BangerClips.Core
+@using BangerClips.Core.Cleanup
+@using BangerClips.Core.Exports
+@using BangerClips.Core.Jobs
+@using BangerClips.Web.Interop
+@implements IAsyncDisposable
+@inject EditorModule Editor
+@inject IFfmpegJobRunner Runner
+
+<section class="cleanup" aria-labelledby="cleanup-heading">
+    <h2 id="cleanup-heading">Clean up folder</h2>
+
+    <div class="actions">
+        <input type="file" webkitdirectory multiple hidden @ref="folderInput" aria-label="Folder" data-testid="folder-input" />
+        <ReuButton OnClick="AddFolderAsync" Disabled="@Exporting">Add folder</ReuButton>
+        <span class="muted">Finds inactive footage at the start and end of each clip. Nothing is saved until you export, and no file is ever replaced.</span>
+    </div>
+
+    @if (problems.Count > 0)
+    {
+        <ul class="problems" aria-label="Files not added">
+            @foreach (var problem in problems)
+            {
+                <li>@problem</li>
+            }
+        </ul>
+    }
+
+    @if (items.Count > 0)
+    {
+        <table class="clips" aria-label="Clips">
+            <thead>
+                <tr>
+                    <th scope="col">Clip</th>
+                    <th scope="col">Length</th>
+                    <th scope="col">Finding</th>
+                    <th scope="col">Saves</th>
+                    <th scope="col">Status</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var clip in items)
+                {
+                    <tr class="@(clip == selected ? "selected" : null)" data-testid="clip-row" data-path="@clip.File.RelativePath">
+                        <th scope="row">
+                            @if (clip.CanReview && !Exporting)
+                            {
+                                <button type="button" class="link" @onclick="() => SelectAsync(clip)"
+                                        aria-pressed="@(clip == selected ? "true" : "false")">@clip.File.RelativePath</button>
+                            }
+                            else
+                            {
+                                @clip.File.RelativePath
+                            }
+                        </th>
+                        <td>@(clip.Probe is { } probe ? Timestamps.Format(probe.DurationMilliseconds) : "")</td>
+                        <td data-testid="finding">@clip.Note</td>
+                        <td data-testid="savings">@DescribeSavings(clip)</td>
+                        <td data-testid="clip-status">@DescribeStatus(clip)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+
+    <section class="clip-review" aria-label="Clip review" data-testid="clip-review" hidden="@(selected is null)">
+        @if (selected is { } item)
+        {
+            <h3>@item.File.RelativePath</h3>
+        }
+        <div class="preview">
+            <video controls preload="metadata" @ref="video" aria-label="Clip preview"></video>
+        </div>
+        @if (selected is { Probe: { } selectedProbe } current)
+        {
+            <p>@current.Note</p>
+            <fieldset class="range" disabled="@Busy">
+                <legend>Kept range</legend>
+                <TrimTimeline Duration="selectedProbe.DurationMilliseconds" Step="FrameStep(current)"
+                              Start="current.StartMilliseconds" End="current.EndMilliseconds" KeptFrom="current.KeptFrom"
+                              Disabled="Busy" StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
+                <div class="range-fields">
+                    <label>
+                        Keep from
+                        <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="cleanup-range-help" />
+                    </label>
+                    <label>
+                        Keep until
+                        <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="cleanup-range-help" />
+                    </label>
+                    <ReuButton OnClick="PreviewStartAsync">Preview start</ReuButton>
+                    <ReuButton OnClick="PreviewEndAsync">Preview end</ReuButton>
+                </div>
+                <p id="cleanup-range-help" class="muted">
+                    Length @Timestamps.Format(current.EndMilliseconds - current.StartMilliseconds).
+                    @if (current.KeptFrom is { } keptFrom && keptFrom < current.StartMilliseconds)
+                    {
+                        <text> The lossless cut starts at the keyframe at @Timestamps.Format(keptFrom), @Timestamps.Format(current.StartMilliseconds - keptFrom) early.</text>
+                    }
+                </p>
+            </fieldset>
+            <div class="actions">
+                <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ApproveAsync" Disabled="@Busy">Approve</ReuButton>
+                <ReuButton OnClick="Skip" Disabled="@Busy">Skip</ReuButton>
+            </div>
+        }
+    </section>
+
+    @if (items.Count > 0)
+    {
+        <div class="actions">
+            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportApprovedAsync" Disabled="@(Busy || ApprovedCount == 0)">
+                Export approved (@ApprovedCount)
+            </ReuButton>
+            @if (exportCancellation is not null)
+            {
+                <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+            }
+        </div>
+    }
+
+    @if (report is not null)
+    {
+        <p class="report" data-testid="cleanup-report">@report</p>
+    }
+
+    <p role="status" class="status" data-testid="cleanup-status">@status</p>
+</section>
+
+@code {
+    private const long PreviewMilliseconds = 3_000;
+
+    private readonly List<CleanupItem> items = [];
+    private readonly List<string> problems = [];
+    private readonly CancellationTokenSource lifetime = new();
+
+    private ElementReference folderInput;
+    private ElementReference video;
+    private DotNetObjectReference<FolderCleanup>? selfReference;
+    private IJSObjectReference? folderSource;
+    private RuntimeInfo? runtime;
+
+    private CleanupItem? selected;
+    private string startText = string.Empty;
+    private string endText = string.Empty;
+    private bool analyzing;
+    private bool planning;
+    private CancellationTokenSource? exportCancellation;
+    private string status = "Add a folder to find clips worth trimming.";
+    private string? report;
+
+    private bool Exporting => exportCancellation is not null;
+
+    private bool Busy => planning || Exporting;
+
+    private int ApprovedCount => items.Count(item => item.Status == CleanupStatus.Approved);
+
+    private ExportPipeline Pipeline => new(Runner, runtime?.EncoderThreads);
+
+    private static long FrameStep(CleanupItem item) =>
+        item.Probe?.MainVideo?.FrameRate is > 0 and var rate ? Math.Max(1, (long)Math.Round(1000 / rate)) : 100;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            selfReference = DotNetObjectReference.Create(this);
+            folderSource = await Editor.AttachFolderInputAsync(folderInput, selfReference);
+            runtime = await Editor.DescribeRuntimeAsync();
+        }
+    }
+
+    private async Task AddFolderAsync()
+    {
+        try
+        {
+            if (await Editor.PickFolderAsync(folderInput) is { } folder)
+            {
+                await OnFolderScanned(folder);
+            }
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The folder could not be read: {exception.Message}";
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnFolderScanned(ScannedFolder folder)
+    {
+        var known = items.Select(item => item.File.RelativePath).ToHashSet(StringComparer.Ordinal);
+        var added = 0;
+        foreach (var file in folder.Files)
+        {
+            // Adding a folder again leaves clips already in the list as they are.
+            if (known.Add(file.RelativePath))
+            {
+                items.Add(new CleanupItem(file));
+                added++;
+            }
+            else
+            {
+                await Editor.ReleaseFileAsync(file.Id);
+            }
+        }
+
+        problems.AddRange(folder.Problems);
+        status = added == 0 ? $"{folder.Root} has no new videos." : $"Found {Plural(added, "video")} in {folder.Root}.";
+        StateHasChanged();
+        await AnalyzeQueueAsync();
+    }
+
+    // Clips are analyzed one after another; a clip that fails is marked and the rest carry on.
+    private async Task AnalyzeQueueAsync()
+    {
+        if (analyzing)
+        {
+            return;
+        }
+
+        analyzing = true;
+        try
+        {
+            var analyzer = new ClipAnalyzer(Runner, runtime?.EncoderThreads);
+            while (items.FirstOrDefault(item => item.Status == CleanupStatus.Waiting) is { } item)
+            {
+                item.Status = CleanupStatus.Analyzing;
+                StateHasChanged();
+                try
+                {
+                    var analysis = await analyzer.AnalyzeAsync(item.File.Id, item.File.Name, lifetime.Token);
+                    item.Probe = analysis.Probe;
+                    item.Suggestion = analysis.Suggestion;
+                    item.Note = analysis.Summary;
+                    var range = analysis.Suggestion?.RequestedRange ?? new TrimRange(0, analysis.Probe.DurationMilliseconds);
+                    item.StartMilliseconds = range.StartMilliseconds;
+                    item.EndMilliseconds = range.EndMilliseconds;
+                    item.Status = analysis.Suggestion is null ? CleanupStatus.NoChange : CleanupStatus.Ready;
+                }
+                catch (Exception exception) when (exception is InvalidDataException or EditorInteropException)
+                {
+                    item.Status = CleanupStatus.Failed;
+                    item.Note = $"Not analyzed: {exception.Message}";
+                }
+            }
+
+            var suggested = items.Count(item => item.Status == CleanupStatus.Ready);
+            status = suggested == 0
+                ? "Analysis finished; no clip has inactive footage to trim."
+                : $"Analysis finished. Review the {Plural(suggested, "suggested cut")}, then approve the ones to export.";
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        finally
+        {
+            analyzing = false;
+            StateHasChanged();
+        }
+    }
+
+    private async Task SelectAsync(CleanupItem item)
+    {
+        selected = item;
+        SyncTexts();
+        await Editor.ShowPreviewAsync(video, item.File.Id);
+        await Editor.SeekPreviewAsync(video, item.KeptFrom ?? item.StartMilliseconds);
+    }
+
+    private void SyncTexts()
+    {
+        if (selected is not null)
+        {
+            startText = Timestamps.Format(selected.StartMilliseconds);
+            endText = Timestamps.Format(selected.EndMilliseconds);
+        }
+    }
+
+    private void SetRange(long start, long end)
+    {
+        if (selected is null)
+        {
+            return;
+        }
+
+        selected.StartMilliseconds = start;
+        selected.EndMilliseconds = end;
+        // An approval covers the range that was reviewed, so changing the range takes it back.
+        if (selected.Status == CleanupStatus.Approved)
+        {
+            selected.Status = selected.Suggestion is null ? CleanupStatus.NoChange : CleanupStatus.Ready;
+        }
+
+        selected.Plan = null;
+        SyncTexts();
+    }
+
+    private async Task SetStartAsync(long start)
+    {
+        SetRange(start, selected?.EndMilliseconds ?? start);
+        await Editor.SeekPreviewAsync(video, start);
+    }
+
+    private async Task SetEndAsync(long end)
+    {
+        SetRange(selected?.StartMilliseconds ?? 0, end);
+        await Editor.SeekPreviewAsync(video, end);
+    }
+
+    private Task ApplyStartTextAsync() => ApplyTextAsync(startText, isStart: true);
+
+    private Task ApplyEndTextAsync() => ApplyTextAsync(endText, isStart: false);
+
+    private async Task ApplyTextAsync(string text, bool isStart)
+    {
+        if (selected?.Probe is not { } probe)
+        {
+            return;
+        }
+
+        if (!Timestamps.TryParse(text, out var milliseconds))
+        {
+            status = "Enter times as seconds, or as minutes and seconds such as 1:05.250.";
+            SyncTexts();
+            return;
+        }
+
+        milliseconds = Math.Min(milliseconds, probe.DurationMilliseconds);
+        var (start, end) = isStart ? (milliseconds, selected.EndMilliseconds) : (selected.StartMilliseconds, milliseconds);
+        if (end <= start)
+        {
+            status = "The end must come after the start.";
+            SyncTexts();
+            return;
+        }
+
+        SetRange(start, end);
+        await Editor.SeekPreviewAsync(video, milliseconds);
+    }
+
+    private async Task PreviewStartAsync()
+    {
+        if (selected is { } item)
+        {
+            var from = item.KeptFrom ?? item.StartMilliseconds;
+            await PlayAsync(from, Math.Min(item.EndMilliseconds, from + PreviewMilliseconds));
+        }
+    }
+
+    private async Task PreviewEndAsync()
+    {
+        if (selected is { } item)
+        {
+            await PlayAsync(Math.Max(item.StartMilliseconds, item.EndMilliseconds - PreviewMilliseconds), item.EndMilliseconds);
+        }
+    }
+
+    private async Task PlayAsync(long from, long to)
+    {
+        try
+        {
+            await Editor.PlayPreviewAsync(video, from, to);
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The preview could not play: {exception.Message}";
+        }
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (selected is not { Probe: { } probe } item)
+        {
+            return;
+        }
+
+        if (item.KeepsWholeClip)
+        {
+            status = "That keeps the whole clip. Move a handle to cut something, or skip the clip.";
+            return;
+        }
+
+        planning = true;
+        status = $"Finding the keyframe before the start of {item.File.Name}…";
+        try
+        {
+            var plan = await Pipeline.PlanAsync(
+                new ExportRequest(item.File.Id, item.File.Name, probe, new TrimRange(item.StartMilliseconds, item.EndMilliseconds), CutMode.StreamCopy, null),
+                lifetime.Token);
+            if (plan.EffectiveRange == new TrimRange(0, probe.DurationMilliseconds))
+            {
+                status = "There is no keyframe after the start of the clip before your start, so a lossless cut would keep the whole clip.";
+                return;
+            }
+
+            item.Plan = plan;
+            item.Status = CleanupStatus.Approved;
+            status = $"Approved {item.File.Name}: keeps {Timestamps.Format(plan.EffectiveRange.StartMilliseconds)} to {Timestamps.Format(plan.EffectiveRange.EndMilliseconds)}.";
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
+        {
+            status = $"{item.File.Name} could not be prepared: {exception.Message}";
+        }
+        finally
+        {
+            planning = false;
+        }
+    }
+
+    private void Skip()
+    {
+        if (selected is { } item)
+        {
+            item.Plan = null;
+            item.Status = CleanupStatus.Skipped;
+            status = $"Skipped {item.File.Name}.";
+        }
+    }
+
+    private async Task ExportApprovedAsync()
+    {
+        var approved = items.Where(item => item.Status == CleanupStatus.Approved && item.Plan is not null).ToList();
+        if (approved.Count == 0)
+        {
+            return;
+        }
+
+        SaveDestination? destination;
+        try
+        {
+            destination = await Editor.PickDestinationAsync();
+        }
+        catch (EditorInteropException exception)
+        {
+            status = $"The destination could not be opened: {exception.Message}";
+            return;
+        }
+
+        if (destination is null)
+        {
+            return;
+        }
+
+        report = null;
+        exportCancellation = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        try
+        {
+            for (var index = 0; index < approved.Count; index++)
+            {
+                status = $"Exporting {approved[index].File.Name} ({index + 1} of {approved.Count})…";
+                await ExportAsync(approved[index], exportCancellation.Token);
+            }
+
+            status = destination.IsFolder
+                ? $"Saved the exports in {destination.Name}. Check them before removing any original."
+                : "Downloaded the exports. Check them before removing any original.";
+        }
+        catch (OperationCanceledException)
+        {
+            status = "Export cancelled. Clips not yet exported are still approved.";
+        }
+        finally
+        {
+            exportCancellation.Dispose();
+            exportCancellation = null;
+            report = DescribeReport();
+        }
+    }
+
+    private async Task ExportAsync(CleanupItem item, CancellationToken cancellationToken)
+    {
+        item.Status = CleanupStatus.Exporting;
+        StateHasChanged();
+        try
+        {
+            var state = await Editor.GetFileStateAsync(item.File.Id);
+            if (state is null || state.Size != item.File.Size || state.LastModified != item.File.LastModified)
+            {
+                Fail(item, CleanupStatus.ExportFailed, "It changed or disappeared after it was analyzed. Add the folder again to review it anew.");
+                return;
+            }
+
+            var outcome = await Pipeline.RenderAsync(item.Plan!, progress: null, cancellationToken);
+            if (outcome.File is not { } export)
+            {
+                Fail(item, CleanupStatus.ExportFailed, outcome.Failure ?? "The export failed.");
+                return;
+            }
+
+            try
+            {
+                if (export.Bytes >= item.File.Size)
+                {
+                    Fail(item, CleanupStatus.NoSavings, $"The export came out at {ByteSizes.Format(export.Bytes)}, no smaller than the original, so it was not saved.");
+                    return;
+                }
+
+                var path = ExportNaming.TrimmedRelativePath(item.File.RelativePath, outcome.FileName);
+                await Editor.SaveOutputToAsync(export.Id, path);
+                item.ExportBytes = export.Bytes;
+                item.SavedPath = path;
+                item.Status = CleanupStatus.Exported;
+            }
+            finally
+            {
+                await Editor.ReleaseOutputAsync(export.Id);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            item.Status = CleanupStatus.Approved;
+            throw;
+        }
+        catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
+        {
+            Fail(item, CleanupStatus.ExportFailed, exception.Message);
+        }
+    }
+
+    private static void Fail(CleanupItem item, CleanupStatus status, string reason)
+    {
+        item.Status = status;
+        item.Note = reason;
+    }
+
+    private void CancelExport() => exportCancellation?.Cancel();
+
+    private string? DescribeReport()
+    {
+        var exported = items.Where(item => item.Status == CleanupStatus.Exported && item.ExportBytes is not null).ToList();
+        var failed = items.Count(item => item.Status == CleanupStatus.ExportFailed);
+        var unsaved = items.Count(item => item.Status == CleanupStatus.NoSavings);
+        if (exported.Count == 0 && failed == 0 && unsaved == 0)
+        {
+            return null;
+        }
+
+        var parts = new List<string>();
+        if (exported.Count > 0)
+        {
+            var original = exported.Sum(item => item.File.Size);
+            var trimmed = exported.Sum(item => item.ExportBytes!.Value);
+            parts.Add($"Exported {Plural(exported.Count, "clip")}: {ByteSizes.Format(original)} of originals became {ByteSizes.Format(trimmed)}, saving {ByteSizes.Format(original - trimmed)}.");
+        }
+
+        if (failed > 0)
+        {
+            parts.Add($"{Plural(failed, "clip")} failed.");
+        }
+
+        if (unsaved > 0)
+        {
+            parts.Add($"{Plural(unsaved, "clip")} would not have saved space and {(unsaved == 1 ? "was" : "were")} not saved.");
+        }
+
+        return string.Join(' ', parts);
+    }
+
+    private static string DescribeSavings(CleanupItem item) => item switch
+    {
+        { Status: CleanupStatus.Exported, ExportBytes: { } bytes } => $"{ByteSizes.Format(item.File.Size)} → {ByteSizes.Format(bytes)}",
+        { EstimatedSavings: > 0 and var savings } => $"about {ByteSizes.Format(savings)}",
+        _ => ""
+    };
+
+    private static string DescribeStatus(CleanupItem item) => item.Status switch
+    {
+        CleanupStatus.Waiting => "Waiting",
+        CleanupStatus.Analyzing => "Analyzing…",
+        CleanupStatus.Ready => "Suggested",
+        CleanupStatus.NoChange => "No change",
+        CleanupStatus.Failed => "Failed",
+        CleanupStatus.Approved => "Approved",
+        CleanupStatus.Skipped => "Skipped",
+        CleanupStatus.Exporting => "Exporting…",
+        CleanupStatus.Exported => $"Saved as {item.SavedPath}",
+        CleanupStatus.ExportFailed => "Export failed",
+        CleanupStatus.NoSavings => "Not saved",
+        _ => item.Status.ToString()
+    };
+
+    private static string Plural(int count, string noun) => count == 1 ? $"1 {noun}" : $"{count} {noun}s";
+
+    public async ValueTask DisposeAsync()
+    {
+        await lifetime.CancelAsync();
+        if (folderSource is not null)
+        {
+            try
+            {
+                await folderSource.InvokeVoidAsync("dispose");
+                await folderSource.DisposeAsync();
+            }
+            catch (JSException)
+            {
+                // The page is going away, so its listeners go with it.
+            }
+        }
+
+        foreach (var item in items)
+        {
+            try
+            {
+                await Editor.ReleaseFileAsync(item.File.Id);
+            }
+            catch (EditorInteropException)
+            {
+            }
+        }
+
+        selfReference?.Dispose();
+        lifetime.Dispose();
+    }
+}

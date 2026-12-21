@@ -1,5 +1,21 @@
+import type { FileState } from "./files";
+import type { SaveDestination, ScannedFile, ScannedFolder } from "./folders";
 import { isRecord } from "./interop";
 import type { FfmpegJob, JobOutcome, OpenedFile } from "./interop";
+
+function readFileState(value: unknown): FileState {
+    if (!isRecord(value) || typeof value.size !== "number" || typeof value.lastModified !== "number") {
+        throw new TypeError("The desktop host returned an invalid file state.");
+    }
+    return { size: value.size, lastModified: value.lastModified };
+}
+
+function readScannedFile(value: unknown): ScannedFile {
+    if (!isRecord(value) || typeof value.id !== "string" || typeof value.relativePath !== "string") {
+        throw new TypeError("The desktop host returned an invalid file.");
+    }
+    return { id: value.id, relativePath: value.relativePath, ...readFileState(value) };
+}
 
 interface PhotinoExternal {
     sendMessage(message: string): void;
@@ -103,6 +119,38 @@ export class DesktopHost {
 
     async releaseOutput(outputId: string): Promise<void> {
         await this.#request("releaseOutput", { id: outputId });
+    }
+
+    async openFolder(): Promise<ScannedFolder | null> {
+        const result = await this.#request("openFolder", {});
+        if (result === null) {
+            return null;
+        }
+        if (!isRecord(result) || typeof result.root !== "string" || !Array.isArray(result.files) ||
+            !Array.isArray(result.problems) || !result.problems.every(problem => typeof problem === "string")) {
+            throw new TypeError("The desktop host returned an invalid folder.");
+        }
+        return { root: result.root, files: result.files.map(readScannedFile), problems: result.problems };
+    }
+
+    async fileState(fileId: string): Promise<FileState | null> {
+        const result = await this.#request("fileState", { id: fileId });
+        return result === null ? null : readFileState(result);
+    }
+
+    async pickDestination(): Promise<SaveDestination | null> {
+        const result = await this.#request("pickDestination", {});
+        if (result === null) {
+            return null;
+        }
+        if (!isRecord(result) || typeof result.name !== "string") {
+            throw new TypeError("The desktop host returned an invalid destination.");
+        }
+        return { kind: "folder", name: result.name };
+    }
+
+    async saveOutputTo(outputId: string, relativePath: string): Promise<void> {
+        await this.#request("saveOutputTo", { id: outputId, relativePath });
     }
 }
 

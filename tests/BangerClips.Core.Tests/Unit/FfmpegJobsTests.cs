@@ -158,4 +158,43 @@ public sealed class FfmpegJobsTests
             "-fps_mode", "passthrough", "-c:a", "aac", "-b:a", "96000", "-map_metadata", "0", "<export.mkv>"
         ], CollectionOrdering.Matching);
     }
+
+    [Test]
+    public async Task DetectInactivity_VideoAndAudio_RunsEveryDetectorOverTheWindowAndKeepsTheLog()
+    {
+        // Act
+        var job = FfmpegJobs.DetectInactivity(new TrimRange(40_000, 60_000), hasVideo: true, hasAudio: true, threads: 2);
+
+        // Assert
+        await Assert.That(job.KeepsFullLog).IsTrue();
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+        [
+            "-hide_banner", "-nostats", "-loglevel", "info", "-threads", "2",
+            "-ss", "40.000", "-i", "<input>", "-t", "20.000",
+            "-map", "0:V:0", "-vf", "scale=160:-2,blackdetect=d=0.5:pic_th=0.98:pix_th=0.10,freezedetect=n=-50dB:d=1",
+            "-map", "0:a:0", "-af", "silencedetect=n=-50dB:d=1",
+            "-threads", "2", "-f", "null", "-"
+        ], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task DetectInactivity_VideoOnly_LeavesOutTheAudioDetector()
+    {
+        // Act
+        var job = FfmpegJobs.DetectInactivity(new TrimRange(0, 5_000), hasVideo: true, hasAudio: false, threads: null);
+
+        // Assert
+        await Assert.That(CommandLine(job)).DoesNotContain("-af");
+        await Assert.That(CommandLine(job)).DoesNotContain("-threads");
+        await Assert.That(job.TextOutputs).IsEmpty();
+        await Assert.That(job.FileOutputs).IsEmpty();
+    }
+
+    [Test]
+    public async Task DetectInactivity_NoStreams_Throws()
+    {
+        // Act & Assert
+        await Assert.That(() => FfmpegJobs.DetectInactivity(new TrimRange(0, 5_000), hasVideo: false, hasAudio: false, threads: null))
+            .Throws<ArgumentException>();
+    }
 }

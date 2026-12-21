@@ -14,6 +14,8 @@ export interface JobArgument {
 export interface FfmpegJob {
     readonly tool: FfmpegTool;
     readonly arguments: readonly JobArgument[];
+    /** Whether the result's log keeps every line, for jobs whose findings only appear there. */
+    readonly keepsFullLog: boolean;
 }
 
 export interface OpenedFile {
@@ -105,5 +107,5 @@ export function parseJob(value: unknown): FfmpegJob {
         throw new TypeError("A job takes exactly one input.");
     }
 
-    return { tool: value.tool as FfmpegTool, arguments: parsedArguments };
+    return { tool: value.tool as FfmpegTool, arguments: parsedArguments, keepsFullLog: value.keepsFullLog === true };
 }

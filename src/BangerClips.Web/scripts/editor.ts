@@ -1,6 +1,8 @@
 import { desktopHost } from "./desktop-host";
 import * as files from "./files";
-import type { FileSource } from "./files";
+import type { FileSource, FileState } from "./files";
+import * as folders from "./folders";
+import type { SaveDestination, ScannedFolder } from "./folders";
 import * as runner from "./ffmpeg-runner";
 import { expectDotNetObject, expectElement, expectNumber, expectString, parseJob } from "./interop";
 import type { DotNetObject, JobOutcome, RuntimeInfo } from "./interop";
@@ -118,4 +120,57 @@ export async function releaseOutput(outputId: unknown): Promise<void> {
     } else {
         await desktopHost.releaseOutput(id);
     }
+}
+
+export function attachFolderInput(input: unknown, listener: unknown): FileSource {
+    const inputElement = expectElement(input, HTMLInputElement, "input");
+    const dotNetListener = expectDotNetObject(listener, "listener");
+    // The desktop app scans folders natively, from the folder dialog.
+    return desktopHost === undefined ? folders.attachFolderInput(inputElement, dotNetListener) : { dispose: () => undefined };
+}
+
+/** @returns The scanned folder, or null when the user cancelled or the folder input reports it instead. */
+export function pickFolder(input: unknown): Promise<ScannedFolder | null> {
+    const inputElement = expectElement(input, HTMLInputElement, "input");
+    return desktopHost === undefined ? folders.pickFolder(inputElement) : desktopHost.openFolder();
+}
+
+export function fileState(fileId: unknown): Promise<FileState | null> {
+    const id = expectString(fileId, "fileId");
+    return desktopHost === undefined ? files.fileState(id) : desktopHost.fileState(id);
+}
+
+/** @returns Where exports will go, or null when the user cancelled. */
+export function pickDestination(): Promise<SaveDestination | null> {
+    return desktopHost === undefined ? folders.pickDestination() : desktopHost.pickDestination();
+}
+
+export async function saveOutputTo(outputId: unknown, relativePath: unknown): Promise<void> {
+    const id = expectString(outputId, "outputId");
+    const path = expectString(relativePath, "relativePath");
+    if (desktopHost === undefined) {
+        await folders.saveTo(runner.getOutput(id), path);
+    } else {
+        await desktopHost.saveOutputTo(id, path);
+    }
+}
+
+/** Plays the preview from one point to another, so the user can check a cut point in motion. */
+export async function playPreview(video: unknown, fromMilliseconds: unknown, toMilliseconds: unknown): Promise<void> {
+    const videoElement = expectElement(video, HTMLVideoElement, "video");
+    const from = expectNumber(fromMilliseconds, "fromMilliseconds") / 1000;
+    const to = expectNumber(toMilliseconds, "toMilliseconds") / 1000;
+    const stopAtEnd = (): void => {
+        if (videoElement.currentTime >= to) {
+            videoElement.pause();
+            videoElement.removeEventListener("timeupdate", stopAtEnd);
+        }
+    };
+    videoElement.removeEventListener("timeupdate", stopAtEnd);
+    videoElement.currentTime = from;
+    videoElement.addEventListener("timeupdate", stopAtEnd);
+    videoElement.addEventListener("pause", () => {
+        videoElement.removeEventListener("timeupdate", stopAtEnd);
+    }, { once: true });
+    await videoElement.play();
 }

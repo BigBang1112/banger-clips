@@ -9,6 +9,9 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
 {
     private const int ReturnedLogLines = 60;
 
+    // Detection jobs report their findings only in the log, so those keep every line, up to a bound.
+    private const int FullLogLines = 100_000;
+
     private readonly SemaphoreSlim oneJobAtATime = new(1, 1);
 
     public async ValueTask<JobResult> RunAsync(
@@ -38,7 +41,12 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
         try
         {
             var commandLine = NativeCommandLine.Build(job, inputPath, workDirectory.FullName);
-            var (exitCode, log) = await RunProcessAsync(tools.PathFor(job.Tool), commandLine, progress, cancellationToken);
+            var (exitCode, log) = await RunProcessAsync(
+                tools.PathFor(job.Tool),
+                commandLine,
+                job.KeepsFullLog ? FullLogLines : ReturnedLogLines,
+                progress,
+                cancellationToken);
 
             var textOutputs = new Dictionary<string, string>(StringComparer.Ordinal);
             var files = new List<JobOutputFile>();
@@ -84,6 +92,7 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
     private static async Task<(int ExitCode, string Log)> RunProcessAsync(
         string executable,
         IReadOnlyList<string> commandLine,
+        int keptLogLines,
         IProgress<TimeSpan>? progress,
         CancellationToken cancellationToken)
     {
@@ -119,7 +128,7 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
             lock (log)
             {
                 log.Enqueue(line);
-                if (log.Count > ReturnedLogLines)
+                if (log.Count > keptLogLines)
                 {
                     log.Dequeue();
                 }

@@ -49,4 +49,17 @@ public sealed class ExportNamingTests
         // Act & Assert
         await Assert.That(ExportNaming.TrimmedFileName("clip.webm", ".mkv")).IsEqualTo("clip (trimmed).mkv");
     }
+
+    [Test]
+    [Arguments("Clips/Session 2/outro.mp4", "Clips/Session 2/outro (trimmed).mp4")]
+    [Arguments("Clips/intro.mp4", "Clips/intro (trimmed).mp4")]
+    [Arguments("intro.mp4", "intro (trimmed).mp4")]
+    public async Task TrimmedRelativePath_NestedSource_KeepsItsFolders(string source, string expected)
+    {
+        // Act
+        var path = ExportNaming.TrimmedRelativePath(source, ExportNaming.TrimmedFileName(source[(source.LastIndexOf('/') + 1)..]));
+
+        // Assert
+        await Assert.That(path).IsEqualTo(expected);
+    }
 }

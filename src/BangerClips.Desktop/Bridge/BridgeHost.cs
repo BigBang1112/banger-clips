@@ -21,6 +21,7 @@ internal sealed class BridgeHost(
 
     private readonly Lock sync = new();
     private CancellationTokenSource? runningJob;
+    private DestinationFolder? destination;
 
     public Task HandleAsync(string message, Uri? source)
     {
@@ -81,6 +82,14 @@ internal sealed class BridgeHost(
             case "releaseOutput":
                 exports.Release(ReadId(request).Id);
                 return Acknowledged;
+            case "openFolder":
+                return await OpenFolderAsync();
+            case "fileState":
+                return FileState(ReadId(request));
+            case "pickDestination":
+                return await PickDestinationAsync();
+            case "saveOutputTo":
+                return await SaveOutputToAsync(request);
             default:
                 throw new NotSupportedException($"The desktop host does not handle '{request.Type}'.");
         }
@@ -167,6 +176,60 @@ internal sealed class BridgeHost(
         {
             // The job finished while the request was on its way.
         }
+    }
+
+    private async Task<JsonElement> OpenFolderAsync()
+    {
+        var path = await shell.PickFolderAsync("Choose a folder to clean up");
+        if (path is null)
+        {
+            return JsonSerializer.SerializeToElement(null, BridgeJsonContext.Default.ScannedFolder);
+        }
+
+        var folder = await Task.Run(() => FolderScanner.Scan(path, grants));
+        return JsonSerializer.SerializeToElement(folder, BridgeJsonContext.Default.ScannedFolder);
+    }
+
+    private JsonElement FileState(IdPayload payload)
+    {
+        FileStateResult? state = null;
+        if (grants.TryGet(payload.Id, out var file))
+        {
+            var info = new FileInfo(file.Path);
+            if (info.Exists)
+            {
+                state = new FileStateResult(info.Length, FolderScanner.LastModified(info));
+            }
+        }
+
+        return JsonSerializer.SerializeToElement(state, BridgeJsonContext.Default.FileStateResult);
+    }
+
+    private async Task<JsonElement> PickDestinationAsync()
+    {
+        var path = await shell.PickFolderAsync("Choose where to save the exports");
+        if (path is null)
+        {
+            return JsonSerializer.SerializeToElement(null, BridgeJsonContext.Default.DestinationResult);
+        }
+
+        var folder = new DestinationFolder(path);
+        destination = folder;
+        return JsonSerializer.SerializeToElement(new DestinationResult(folder.Name), BridgeJsonContext.Default.DestinationResult);
+    }
+
+    private async Task<JsonElement> SaveOutputToAsync(BridgeRequest request)
+    {
+        var payload = request.Payload.Deserialize(BridgeJsonContext.Default.SaveToPayload) ??
+            throw new ArgumentException("'saveOutputTo' needs an ID and a path.");
+        if (!exports.TryGet(payload.Id, out var path))
+        {
+            throw new FileNotFoundException("The export is no longer available.");
+        }
+
+        var folder = destination ?? throw new InvalidOperationException("Choose a destination folder first.");
+        await folder.SaveAsync(path, payload.RelativePath, CancellationToken.None);
+        return Acknowledged;
     }
 
     private async Task<JsonElement> SaveOutputAsync(IdPayload payload)

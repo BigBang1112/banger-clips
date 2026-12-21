@@ -1,6 +1,8 @@
 import type { DotNetObject, OpenedFile } from "./interop";
 
 const openedFiles = new Map<string, File>();
+// Files scanned from a directory handle can be read again to tell whether they changed since the scan.
+const fileHandles = new Map<string, FileSystemFileHandle>();
 const previewUrls = new WeakMap<HTMLVideoElement, string>();
 
 export function getFile(id: string): File {
@@ -13,12 +15,41 @@ export function getFile(id: string): File {
 
 export function releaseFile(id: string): void {
     openedFiles.delete(id);
+    fileHandles.delete(id);
+}
+
+export function registerFile(file: File, handle?: FileSystemFileHandle): string {
+    const id = crypto.randomUUID();
+    openedFiles.set(id, file);
+    if (handle !== undefined) {
+        fileHandles.set(id, handle);
+    }
+    return id;
 }
 
 function open(file: File): OpenedFile {
-    const id = crypto.randomUUID();
-    openedFiles.set(id, file);
-    return { id, name: file.name, size: file.size, contentType: file.type };
+    return { id: registerFile(file), name: file.name, size: file.size, contentType: file.type };
+}
+
+export interface FileState {
+    readonly size: number;
+    readonly lastModified: number;
+}
+
+/** @returns The file's current size and modification time, or null when it is gone or can no longer be read. */
+export async function fileState(id: string): Promise<FileState | null> {
+    const handle = fileHandles.get(id);
+    try {
+        const file = handle === undefined ? getFile(id) : await handle.getFile();
+        // A file picked through an input is a snapshot; the browser refuses to read it once the file has changed.
+        await file.slice(0, 1).arrayBuffer();
+        if (handle !== undefined) {
+            openedFiles.set(id, file);
+        }
+        return { size: file.size, lastModified: file.lastModified };
+    } catch {
+        return null;
+    }
 }
 
 export interface FileSource {

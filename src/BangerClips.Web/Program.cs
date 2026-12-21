@@ -9,5 +9,6 @@ var builder = WebAssemblyHostBuilder.CreateDefault(args);
 builder.RootComponents.Add<App>("#app");
 builder.RootComponents.Add<HeadOutlet>("head::after");
 builder.Services.AddSingleton<EditorModule>();
-builder.Services.AddSingleton<IFfmpegJobRunner, WasmJobRunner>();
+builder.Services.AddSingleton<WasmJobRunner>();
+builder.Services.AddSingleton<IFfmpegJobRunner>(services => new SerialJobRunner(services.GetRequiredService<WasmJobRunner>()));
 await builder.Build().RunAsync();

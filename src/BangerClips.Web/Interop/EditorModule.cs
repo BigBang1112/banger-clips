@@ -94,6 +94,32 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
 
     public ValueTask ReleaseOutputAsync(string outputId) => CallAsync("releaseOutput", outputId);
 
+    /// <summary>Reports folders chosen through <paramref name="input"/> to the listener's <c>OnFolderScanned</c>.</summary>
+    public ValueTask<IJSObjectReference> AttachFolderInputAsync<TListener>(
+        ElementReference input,
+        DotNetObjectReference<TListener> listener)
+        where TListener : class =>
+        CallAsync<IJSObjectReference>("attachFolderInput", input, listener);
+
+    /// <returns>
+    /// The scanned folder, or <see langword="null"/> when the user cancelled or the browser has no folder picker, in
+    /// which case the folder input opens and reports the folder itself.
+    /// </returns>
+    public ValueTask<ScannedFolder?> PickFolderAsync(ElementReference input) => CallAsync<ScannedFolder?>("pickFolder", input);
+
+    /// <returns>The file's current state, or <see langword="null"/> when it is gone or can no longer be read.</returns>
+    public ValueTask<FileState?> GetFileStateAsync(string fileId) => CallAsync<FileState?>("fileState", fileId);
+
+    /// <returns>Where exports will go, or <see langword="null"/> when the user cancelled.</returns>
+    public ValueTask<SaveDestination?> PickDestinationAsync() => CallAsync<SaveDestination?>("pickDestination");
+
+    /// <summary>Saves an export under the chosen destination; it fails rather than replace a file.</summary>
+    public ValueTask SaveOutputToAsync(string outputId, string relativePath) =>
+        CallAsync("saveOutputTo", outputId, relativePath);
+
+    public ValueTask PlayPreviewAsync(ElementReference video, long fromMilliseconds, long toMilliseconds) =>
+        CallAsync("playPreview", video, fromMilliseconds, toMilliseconds);
+
     public async ValueTask DisposeAsync()
     {
         if (module is not null)

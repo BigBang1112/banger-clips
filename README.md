@@ -61,11 +61,20 @@ dotnet tool run reportgenerator -reports:"TestResults/*.cobertura.xml" \
   -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub;Cobertura"
 ```
 
-Two fixtures back the integration tests: `tests/Fixtures/sample.mp4` (4 s of 320×180 H.264 and AAC with a keyframe every second) and `tests/Fixtures/long.mp4` (20 s of 480×270 with a keyframe every 2 s, long enough to cancel an export in the browser).
+Three fixtures back the integration tests:
 
-The Desktop tests run on Windows only. Their integration tests run the bundled FFmpeg: they probe and trim the fixtures in each export mode, including a size limit that has to be met to the byte, cancel a running job, and send the same requests the editor page sends over the PhotinoX bridge. They don't open a window.
+- `tests/Fixtures/sample.mp4`: 4 s of 320×180 H.264 and AAC, with a keyframe every second.
+- `tests/Fixtures/long.mp4`: 20 s of 480×270, with a keyframe every 2 s; long enough to cancel an export in the browser.
+- `tests/Fixtures/Clips/`: a nested folder for cleanup, with 160×90 clips and a keyframe every second.
+  - `intro.mp4` opens with 2.5 s of black silence.
+  - `Session 2/outro.mp4` ends with 3 s of frozen silence.
+  - `steady.mp4` has no inactive footage.
+  - `Session 2/broken.mp4` is text, not a video.
+  - `notes.txt` is skipped.
 
-The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also export the fixtures with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't: a stream copy that starts at an earlier keyframe, a precise cut, a size limit met to the byte, an impossible limit, and a cancelled export followed by one that succeeds. A keyboard test moves the trim handles frame by frame. Run these commands from the repository root.
+The Desktop tests run on Windows only. Their integration tests run the bundled FFmpeg: they probe and trim the fixtures in each export mode, including a size limit that has to be met to the byte, cancel a running job, and send the same requests the editor page sends over the PhotinoX bridge. They also analyze the Clips folder, and scan it through the bridge, where a directory junction must not be followed. They save into a destination without replacing files or writing outside it. They don't open a window.
+
+The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also export the fixtures with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't: a stream copy that starts at an earlier keyframe, a precise cut, a size limit met to the byte, an impossible limit, and a cancelled export followed by one that succeeds. A keyboard test moves the trim handles frame by frame. A folder test uploads the Clips fixture and checks each suggestion and the broken file. It adjusts a suggestion and approves two clips, then exports them into the page's private file system, where one name is already taken. It checks the savings report, then opens the saved clip in the trim workspace to confirm its length and streams. Run these commands from the repository root.
 
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web

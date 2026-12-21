@@ -26,5 +26,11 @@ internal sealed class PhotinoShell(PhotinoWindow window) : IDesktopShell
         return string.IsNullOrEmpty(path) ? null : path;
     }
 
+    public async Task<string?> PickFolderAsync(string title)
+    {
+        var paths = await window.ShowOpenFolderAsync(title, null, false);
+        return paths is { Length: > 0 } ? paths[0] : null;
+    }
+
     public Task SendAsync(string message) => window.SendWebMessageAsync(message, CancellationToken.None);
 }

@@ -9,6 +9,16 @@ public sealed class EditorSession : IAsyncDisposable
 {
     public static readonly string SampleFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "sample.mp4");
     public static readonly string LongFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "long.mp4");
+    public static readonly string ClipsFixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "Clips");
+
+    // The browser's own folder picker can't be driven from a test, so it hands out a folder in the page's private
+    // file system instead, which works through the same handle API.
+    private const string PrivateFolderPicker = """
+        globalThis.showDirectoryPicker = async () => {
+            const root = await navigator.storage.getDirectory();
+            return root.getDirectoryHandle("export", { create: true });
+        };
+        """;
 
     private readonly PublishedSite site;
     private readonly IPlaywright playwright;
@@ -41,13 +51,83 @@ public sealed class EditorSession : IAsyncDisposable
 
     public ILocator Review => Page.GetByTestId("review");
 
+    public ILocator CleanupStatus => Page.GetByTestId("cleanup-status");
+
+    public ILocator ClipRow(string relativePath) => Page.Locator($"[data-testid=clip-row][data-path=\"{relativePath}\"]");
+
+    /// <summary>Writes a file to the private folder the folder picker hands out.</summary>
+    public Task WritePrivateFileAsync(string relativePath, string text) =>
+        Page.EvaluateAsync("""
+            async ([path, text]) => {
+                let folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("export", { create: true });
+                const parts = path.split("/");
+                for (const part of parts.slice(0, -1)) {
+                    folder = await folder.getDirectoryHandle(part, { create: true });
+                }
+                const writable = await (await folder.getFileHandle(parts.at(-1), { create: true })).createWritable();
+                await writable.write(text);
+                await writable.close();
+            }
+            """, new[] { relativePath, text });
+
+    /// <returns>The paths of every file in the private folder.</returns>
+    public async Task<IReadOnlyList<string>> ListPrivateFilesAsync() =>
+        await Page.EvaluateAsync<string[]>("""
+            async () => {
+                const paths = [];
+                const walk = async (folder, prefix) => {
+                    for await (const entry of folder.values()) {
+                        if (entry.kind === "directory") {
+                            await walk(entry, `${prefix}${entry.name}/`);
+                        } else {
+                            paths.push(`${prefix}${entry.name}`);
+                        }
+                    }
+                };
+                await walk(await (await navigator.storage.getDirectory()).getDirectoryHandle("export", { create: true }), "");
+                return paths.sort();
+            }
+            """);
+
+    /// <returns>Where the file from the private folder was copied to on disk.</returns>
+    public async Task<string> CopyPrivateFileAsync(string relativePath)
+    {
+        var base64 = await Page.EvaluateAsync<string>("""
+            async path => {
+                let folder = await (await navigator.storage.getDirectory()).getDirectoryHandle("export");
+                const parts = path.split("/");
+                for (const part of parts.slice(0, -1)) {
+                    folder = await folder.getDirectoryHandle(part);
+                }
+                const bytes = new Uint8Array(await (await (await folder.getFileHandle(parts.at(-1))).getFile()).arrayBuffer());
+                let binary = "";
+                for (let index = 0; index < bytes.length; index += 0x8000) {
+                    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
+                }
+                return btoa(binary);
+            }
+            """, relativePath);
+        var path = Path.Combine(downloads.FullName, relativePath.Replace('/', '-'));
+        await File.WriteAllBytesAsync(path, Convert.FromBase64String(base64));
+        return path;
+    }
+
     /// <param name="crossOriginIsolated">Whether the site sends the headers that select the multithreaded core.</param>
-    public static async Task<EditorSession> StartAsync(bool crossOriginIsolated, CancellationToken cancellationToken)
+    /// <param name="privateFolders">Whether folder pickers return the <c>export</c> folder of the page's private file system.</param>
+    public static async Task<EditorSession> StartAsync(
+        bool crossOriginIsolated,
+        CancellationToken cancellationToken,
+        bool privateFolders = false)
     {
         var site = await PublishedSite.StartAsync("/BangerClips/", crossOriginIsolated, cancellationToken);
         var playwright = await Playwright.CreateAsync();
         var browser = await TestBrowser.LaunchAsync(playwright);
         var context = await browser.NewContextAsync(new() { AcceptDownloads = true });
+        if (privateFolders)
+        {
+            await context.AddInitScriptAsync(PrivateFolderPicker);
+        }
+
         var session = new EditorSession(site, playwright, browser, context, await context.NewPageAsync());
 
         await session.Page.GotoAsync(site.Url.AbsoluteUri);

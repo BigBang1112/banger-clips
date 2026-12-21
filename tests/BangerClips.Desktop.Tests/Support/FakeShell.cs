@@ -16,6 +16,9 @@ internal sealed class FakeShell : IDesktopShell
 
     public string? LastSuggestedName { get; private set; }
 
+    /// <summary>The answers to the next folder dialogs, in order; an empty queue answers as if cancelled.</summary>
+    public Queue<string?> FolderPaths { get; } = new();
+
     public async Task WaitForProgressAsync(CancellationToken cancellationToken) =>
         await firstProgress.Task.WaitAsync(TimeSpan.FromSeconds(30), cancellationToken).ConfigureAwait(false);
 
@@ -28,6 +31,9 @@ internal sealed class FakeShell : IDesktopShell
         LastSuggestedName = suggestedName;
         return Task.FromResult(SavePath);
     }
+
+    public Task<string?> PickFolderAsync(string title) =>
+        Task.FromResult(FolderPaths.TryDequeue(out var path) ? path : null);
 
     public Task SendAsync(string message)
     {

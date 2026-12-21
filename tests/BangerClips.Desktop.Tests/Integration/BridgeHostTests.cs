@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using BangerClips.Core;
 using BangerClips.Core.Jobs;
@@ -5,6 +6,7 @@ using BangerClips.Desktop.Bridge;
 using BangerClips.Desktop.Ffmpeg;
 using BangerClips.Desktop.Files;
 using BangerClips.Desktop.Tests.Support;
+using TUnit.Assertions.Enums;
 
 namespace BangerClips.Desktop.Tests.Integration;
 
@@ -110,5 +112,107 @@ public sealed class BridgeHostTests
         var reply = shell.ResponseTo(4);
         await Assert.That(reply.GetProperty("ok").GetBoolean()).IsFalse();
         await Assert.That(reply.GetProperty("error").GetString()).Contains("deleteEverything");
+    }
+
+    [Test]
+    public async Task FolderScanSkipsLinksAndSavesKeepTheLayoutWithoutReplacingFiles()
+    {
+        var shell = new FakeShell();
+        var grants = new FileGrants();
+        using var exports = new ExportStore();
+        using var runner = new NativeJobRunner(FfmpegTools.Bundled, grants, exports);
+        var bridge = new BridgeHost(shell, AppOrigin, grants, exports, runner);
+        var work = Directory.CreateTempSubdirectory("bangerclips-folder-");
+        try
+        {
+            var source = Directory.CreateDirectory(Path.Combine(work.FullName, "Clips"));
+            CopyDirectory(Fixtures.Clips, source.FullName);
+            var outside = Directory.CreateDirectory(Path.Combine(work.FullName, "Outside"));
+            File.Copy(Fixtures.Sample, Path.Combine(outside.FullName, "elsewhere.mp4"));
+            await CreateJunctionAsync(Path.Combine(source.FullName, "Linked"), outside.FullName);
+
+            shell.FolderPaths.Enqueue(source.FullName);
+            await bridge.HandleAsync(Request(1, "openFolder", new { }), AppOrigin);
+            var folder = shell.ResponseTo(1).GetProperty("result");
+            await Assert.That(folder.GetProperty("root").GetString()).IsEqualTo("Clips");
+            var files = folder.GetProperty("files").EnumerateArray().ToList();
+            await Assert.That(files.Select(file => file.GetProperty("relativePath").GetString() ?? string.Empty))
+                .IsEquivalentTo(["Clips/intro.mp4", "Clips/Session 2/broken.mp4", "Clips/Session 2/outro.mp4", "Clips/steady.mp4"], CollectionOrdering.Matching);
+
+            var outro = files[2];
+            var outroId = outro.GetProperty("id").GetString()!;
+            await bridge.HandleAsync(Request(2, "fileState", new { id = outroId }), AppOrigin);
+            var state = shell.ResponseTo(2).GetProperty("result");
+            await Assert.That(state.GetProperty("size").GetInt64()).IsEqualTo(outro.GetProperty("size").GetInt64());
+            await Assert.That(state.GetProperty("lastModified").GetInt64()).IsEqualTo(outro.GetProperty("lastModified").GetInt64());
+
+            var job = JsonDocument.Parse(JobJson(FfmpegJobs.StreamCopyTrim(new TrimRange(0, 3_500), "export.mp4"))).RootElement;
+            await bridge.HandleAsync(Request(3, "runJob", new { job, inputFileId = outroId }), AppOrigin);
+            await Assert.That(shell.ResponseTo(3).ToString()).Contains("\"completed\"");
+            var exportId = shell.ResponseTo(3).GetProperty("result").GetProperty("result").GetProperty("files")[0].GetProperty("id").GetString();
+
+            await bridge.HandleAsync(Request(4, "saveOutputTo", new { id = exportId, relativePath = "Clips/Session 2/outro (trimmed).mp4" }), AppOrigin);
+            await Assert.That(shell.ResponseTo(4).GetProperty("error").GetString()).Contains("destination folder first");
+
+            var destination = Directory.CreateDirectory(Path.Combine(work.FullName, "Trimmed"));
+            shell.FolderPaths.Enqueue(destination.FullName);
+            await bridge.HandleAsync(Request(5, "pickDestination", new { }), AppOrigin);
+            await Assert.That(shell.ResponseTo(5).GetProperty("result").GetProperty("name").GetString()).IsEqualTo("Trimmed");
+
+            await bridge.HandleAsync(Request(6, "saveOutputTo", new { id = exportId, relativePath = "Clips/Session 2/outro (trimmed).mp4" }), AppOrigin);
+            await Assert.That(shell.ResponseTo(6).GetProperty("ok").GetBoolean()).IsTrue();
+            var saved = Path.Combine(destination.FullName, "Clips", "Session 2", "outro (trimmed).mp4");
+            await Assert.That(File.Exists(saved)).IsTrue();
+
+            await File.WriteAllTextAsync(Path.Combine(destination.FullName, "taken.mp4"), "the user's file");
+            await bridge.HandleAsync(Request(7, "saveOutputTo", new { id = exportId, relativePath = "taken.mp4" }), AppOrigin);
+            await Assert.That(shell.ResponseTo(7).GetProperty("error").GetString()).Contains("already exists");
+            await Assert.That(await File.ReadAllTextAsync(Path.Combine(destination.FullName, "taken.mp4"))).IsEqualTo("the user's file");
+
+            foreach (var (id, path) in new[] { (8, "../escaped.mp4"), (9, "Clips/../../escaped.mp4"), (10, "C:/escaped.mp4"), (11, "Clips\\escaped.mp4") })
+            {
+                await bridge.HandleAsync(Request(id, "saveOutputTo", new { id = exportId, relativePath = path }), AppOrigin);
+                await Assert.That(shell.ResponseTo(id).GetProperty("ok").GetBoolean()).IsFalse();
+            }
+
+            await Assert.That(Directory.GetFiles(work.FullName, "escaped.mp4", SearchOption.AllDirectories)).IsEmpty();
+
+            File.Delete(Path.Combine(source.FullName, "Session 2", "outro.mp4"));
+            await bridge.HandleAsync(Request(12, "fileState", new { id = outroId }), AppOrigin);
+            await Assert.That(shell.ResponseTo(12).GetProperty("result").ValueKind).IsEqualTo(JsonValueKind.Null);
+
+            await bridge.HandleAsync(Request(13, "openFolder", new { }), AppOrigin);
+            await Assert.That(shell.ResponseTo(13).GetProperty("result").ValueKind).IsEqualTo(JsonValueKind.Null);
+        }
+        finally
+        {
+            work.Delete(recursive: true);
+        }
+    }
+
+    // A junction needs no elevation, unlike a symbolic link, and is followed just the same by naive enumeration.
+    private static async Task CreateJunctionAsync(string link, string target)
+    {
+        using var process = Process.Start(new ProcessStartInfo("cmd.exe", ["/c", "mklink", "/J", link, target])
+        {
+            RedirectStandardOutput = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+        })!;
+        await process.WaitForExitAsync();
+        if (process.ExitCode != 0 || !Directory.Exists(Path.Combine(link, ".")))
+        {
+            throw new InvalidOperationException($"mklink /J failed with exit code {process.ExitCode}.");
+        }
+    }
+
+    private static void CopyDirectory(string from, string to)
+    {
+        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
+        {
+            var target = Path.Combine(to, Path.GetRelativePath(from, file));
+            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+            File.Copy(file, target);
+        }
     }
 }

@@ -18,7 +18,7 @@ public sealed class JobsJsonContextTests
 
         // Assert
         await Assert.That(json).IsEqualTo(
-            """{"tool":"Ffprobe","arguments":[{"kind":"Literal","value":"-v"},{"kind":"Input","value":""},{"kind":"TextOutput","value":"probe.json"}]}""");
+            """{"tool":"Ffprobe","arguments":[{"kind":"Literal","value":"-v"},{"kind":"Input","value":""},{"kind":"TextOutput","value":"probe.json"}],"keepsFullLog":false}""");
     }
 
     [Test]
@@ -43,5 +43,18 @@ public sealed class JobsJsonContextTests
         await Assert.That(result.TextOutputs["probe.json"]).IsEqualTo("{}");
         await Assert.That(result.Files).IsEquivalentTo([new JobOutputFile("export.mp4", "a1", 2048)]);
         await Assert.That(result.Log).IsEqualTo("done");
+    }
+
+    [Test]
+    public async Task Serialize_DetectionJob_TellsTheRunnerToKeepTheWholeLog()
+    {
+        // Arrange
+        var job = FfmpegJobs.DetectInactivity(new TrimRange(0, 1_000), hasVideo: true, hasAudio: false, threads: null);
+
+        // Act
+        var json = JsonSerializer.Serialize(job, JobsJsonContext.Default.FfmpegJob);
+
+        // Assert
+        await Assert.That(json).EndsWith(""","keepsFullLog":true}""");
     }
 }

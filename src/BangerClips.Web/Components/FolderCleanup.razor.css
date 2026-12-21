@@ -1,0 +1,137 @@
+.cleanup {
+    display: grid;
+    gap: 1rem;
+}
+
+.muted {
+    color: var(--color-text-muted);
+}
+
+.actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.problems {
+    margin: 0;
+    padding-left: 1.25rem;
+    color: var(--color-text-secondary);
+}
+
+.clips {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+    .clips th,
+    .clips td {
+        padding: 0.5rem 0.75rem;
+        border-bottom: 1px solid var(--color-border);
+        text-align: left;
+        vertical-align: top;
+    }
+
+    .clips thead th {
+        color: var(--color-text-secondary);
+        font-weight: 600;
+    }
+
+    .clips tbody th {
+        font-weight: normal;
+        overflow-wrap: anywhere;
+    }
+
+    .clips tr.selected {
+        background: var(--color-surface-secondary);
+    }
+
+.link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--color-link);
+    font: inherit;
+    text-align: left;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+    .link:focus-visible {
+        outline: 2px solid var(--color-link);
+        outline-offset: 2px;
+    }
+
+.clip-review {
+    display: grid;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-left: 4px solid var(--color-blue);
+    border-radius: 8px;
+}
+
+    .clip-review[hidden] {
+        display: none;
+    }
+
+    .clip-review h3,
+    .clip-review p {
+        margin: 0;
+        overflow-wrap: anywhere;
+    }
+
+.preview video {
+    display: block;
+    width: 100%;
+    max-height: 50vh;
+    background: #000;
+    border-radius: 8px;
+}
+
+.range {
+    display: grid;
+    gap: 0.75rem;
+    margin: 0;
+    padding: 1rem;
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+}
+
+.range-fields {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: end;
+    gap: 0.75rem;
+}
+
+    .range-fields label {
+        display: grid;
+        gap: 0.25rem;
+    }
+
+    .range-fields input {
+        width: 9rem;
+        padding: 0.4rem 0.5rem;
+        border: 1px solid var(--color-input-border);
+        border-radius: 5px;
+        background: var(--color-input-bg);
+        color: var(--color-text-primary);
+        font: inherit;
+        font-family: var(--font-mono), monospace;
+    }
+
+        .range-fields input:focus-visible {
+            outline: 2px solid var(--color-link);
+            outline-offset: 2px;
+        }
+
+.report,
+.status {
+    margin: 0;
+}
+
+.status {
+    min-height: 1.5em;
+}

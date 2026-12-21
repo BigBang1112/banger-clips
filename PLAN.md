@@ -158,15 +158,23 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - Web: `showDirectoryPicker()` where supported, `webkitdirectory` input as the fallback.
   - Desktop: native enumeration, skipping linked directories.
   - Show relative paths and per-file errors while the queue proceeds.
+  - Only `.mp4`, `.m4v`, `.mov`, `.mkv`, and `.webm` files are added; hidden files and folders are skipped. Relative paths start with the chosen folder's name.
+  - Clips are analyzed one at a time, and every FFmpeg job goes through one queue, so a keyframe lookup started while the folder is being analyzed waits its turn. Both workspaces stay mounted, so analysis keeps running while a single clip is trimmed.
 - **Suggestions** [FFmpeg detection filters](https://ffmpeg.org/ffmpeg-filters.html)
   - Inspect short windows at each clip's start and end for black frames, frozen or low-motion footage, and silence where audio exists.
   - Conservative thresholds and a small buffer around activity; leave the range intact when evidence or savings are weak.
   - Show the reason, requested and effective bounds, and expected savings.
   - Let the user preview both boundaries and edit, approve, or skip.
+  - Clips up to 40 s are analyzed whole; longer ones by their first and last 20 s. Each window is decoded once, with the video scaled to 160 px wide for `blackdetect` (`d=0.5`, `pic_th=0.98`, `pix_th=0.10`) and `freezedetect` (`n=-50dB`, `d=1`), and the first audio stream through `silencedetect` (`n=-50dB`, `d=1`). The job sets `-loglevel info` itself, because ffmpeg.wasm keeps the log level an earlier FFprobe run set.
+  - Footage counts as inactive where it is black or frozen and, when the clip has audio, also silent. Stretches less than 100 ms apart merge. Only stretches touching the start or end count; the cut keeps 0.5 s next to the activity, is made only when it removes at least 1 s, and must leave at least 1 s.
+  - The suggestion is planned as a stream copy. When the keyframe before the start is the clip's first frame, or the estimated copy saves nothing, no cut is suggested.
 - **Export**
   - Save validated exports to a separate destination, preserving the folder tree where directory writes are available; otherwise offer distinctly named downloads.
   - Check for source changes first, never overwrite existing files, and flag exports that save no space.
   - Report the measured size difference per export, paired with the original for manual cleanup.
+  - Approved clips are exported as stream copies and verified like single-clip exports. Each is saved as `<name> (trimmed).<ext>` in the same folders under the destination, including the scanned folder's name. A source is re-checked by size and modification time just before its export. A name already taken fails that clip with a message, and the queue goes on.
+  - Web: the destination comes from `showDirectoryPicker({ mode: "readwrite" })`. Without it, exports become downloads named after their whole path, such as `Clips - Session 2 - outro (trimmed).mp4`.
+  - Desktop: the destination comes from a native folder dialog. Paths are checked to stay inside it, files are created with `FileMode.CreateNew`, and a partial file from a failed copy is removed.
 
 ## Agent integration
 

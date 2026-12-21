@@ -13,6 +13,9 @@ let loaded: Promise<FFmpeg> | undefined;
 let runningJob: AbortController | undefined;
 let jobNumber = 0;
 const logLines: string[] = [];
+// Detection jobs report their findings only in the log, so those keep every line, up to a bound.
+const fullLogLimit = 100_000;
+let fullLog: string[] | undefined;
 const outputs = new Map<string, File>();
 
 function assetUrl(path: string): string {
@@ -35,6 +38,9 @@ function load(): Promise<FFmpeg> {
 
     const ffmpeg = new FFmpeg();
     ffmpeg.on("log", (event: LogEvent) => {
+        if (fullLog !== undefined && fullLog.length < fullLogLimit) {
+            fullLog.push(event.message);
+        }
         logLines.push(event.message);
         if (logLines.length > keptLogLines) {
             logLines.splice(0, logLines.length - keptLogLines);
@@ -96,6 +102,7 @@ export async function runJob(job: FfmpegJob, inputFileId: string, progress: DotN
         ffmpeg = await load();
         ffmpeg.on("progress", onProgress);
         logLines.length = 0;
+        fullLog = job.keepsFullLog ? [] : undefined;
 
         const directory = `/job${String(++jobNumber)}`;
         const inputDirectory = `${directory}/in`;
@@ -152,7 +159,7 @@ export async function runJob(job: FfmpegJob, inputFileId: string, progress: DotN
         await removeJobDirectory(ffmpeg, directory, inputDirectory, outputDirectory);
         return {
             status: "completed",
-            result: { exitCode, textOutputs, files, log: logLines.slice(-returnedLogLines).join("\n") },
+            result: { exitCode, textOutputs, files, log: (fullLog ?? logLines.slice(-returnedLogLines)).join("\n") },
         };
     } catch (reason: unknown) {
         if (cancellation.signal.aborted) {
@@ -165,6 +172,7 @@ export async function runJob(job: FfmpegJob, inputFileId: string, progress: DotN
         throw toError(reason);
     } finally {
         ffmpeg?.off("progress", onProgress);
+        fullLog = undefined;
         runningJob = undefined;
     }
 }
@@ -193,12 +201,16 @@ export function cancelJob(): void {
     }
 }
 
-export function saveOutput(id: string, fileName: string): void {
-    const blob = outputs.get(id);
-    if (blob === undefined) {
+export function getOutput(id: string): File {
+    const output = outputs.get(id);
+    if (output === undefined) {
         throw new Error("The export is no longer available.");
     }
-    saveBlob(blob, fileName);
+    return output;
+}
+
+export function saveOutput(id: string, fileName: string): void {
+    saveBlob(getOutput(id), fileName);
 }
 
 export function releaseOutput(id: string): void {
