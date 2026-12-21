@@ -10,5 +10,6 @@
     <PackageReference Include="Microsoft.CodeAnalysis.BannedApiAnalyzers" PrivateAssets="all" />
     <AdditionalFiles Include="BannedSymbols.txt" />
     <ProjectReference Include="../BangerClips.Core/BangerClips.Core.csproj" />
+    <InternalsVisibleTo Include="BangerClips.Mcp.Tests" />
   </ItemGroup>
 </Project>

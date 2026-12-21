@@ -16,5 +16,7 @@ namespace BangerClips.Desktop.Bridge;
 [JsonSerializable(typeof(FileStateResult))]
 [JsonSerializable(typeof(DestinationResult))]
 [JsonSerializable(typeof(SaveToPayload))]
+[JsonSerializable(typeof(AgentAccessPayload))]
+[JsonSerializable(typeof(AgentResultPayload))]
 [JsonSerializable(typeof(bool))]
 internal sealed partial class BridgeJsonContext : JsonSerializerContext;

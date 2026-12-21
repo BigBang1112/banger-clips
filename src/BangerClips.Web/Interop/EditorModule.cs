@@ -117,6 +117,13 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
     public ValueTask SaveOutputToAsync(string outputId, string relativePath) =>
         CallAsync("saveOutputTo", outputId, relativePath);
 
+    /// <summary>Offers the tools to agents, which call back into <paramref name="handler"/>'s <c>CallToolAsync</c>.</summary>
+    public ValueTask EnableAgentToolsAsync<THandler>(string toolsJson, DotNetObjectReference<THandler> handler)
+        where THandler : class =>
+        CallAsync("enableAgentTools", toolsJson, handler);
+
+    public ValueTask DisableAgentToolsAsync() => CallAsync("disableAgentTools");
+
     public ValueTask PlayPreviewAsync(ElementReference video, long fromMilliseconds, long toMilliseconds) =>
         CallAsync("playPreview", video, fromMilliseconds, toMilliseconds);
 

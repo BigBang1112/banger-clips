@@ -22,7 +22,7 @@ function assetUrl(path: string): string {
     return new URL(path, moduleUrl).href;
 }
 
-export function describeRuntime(): RuntimeInfo {
+export function describeRuntime(): Omit<RuntimeInfo, "agentTransport"> {
     return { crossOriginIsolated: globalThis.crossOriginIsolated, core: selectedCore() };
 }
 

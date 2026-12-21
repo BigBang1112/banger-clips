@@ -1,4 +1,6 @@
 using System.Net;
+using BangerClips.Core.Agents;
+using BangerClips.Desktop.Agents;
 using BangerClips.Desktop.Bridge;
 using BangerClips.Desktop.Ffmpeg;
 using BangerClips.Desktop.Files;
@@ -66,4 +68,16 @@ window.NavigationStarting += (_, navigation) =>
 var bridge = new BridgeHost(new PhotinoShell(window), editorUri, grants, exports, runner);
 window.RegisterWebMessageReceivedHandler((_, message) => _ = bridge.HandleAsync(message.Message, message.Uri));
 
-return new PhotinoApplication().Run(window);
+using var agentLifetime = new CancellationTokenSource();
+var agentPipe = Task.Run(async () =>
+{
+    if (!await new AgentPipeServer(AgentPipe.Name, bridge.CallEditorAsync).RunAsync(agentLifetime.Token))
+    {
+        await Console.Error.WriteLineAsync("Another BangerClips window already takes agent connections, so this one doesn't.");
+    }
+});
+
+var exitCode = new PhotinoApplication().Run(window);
+await agentLifetime.CancelAsync();
+await agentPipe;
+return exitCode;

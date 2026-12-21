@@ -19,7 +19,7 @@ public sealed class EditorContractsTests
         var suggestion = new TrimSuggestion(requested, effective, "Trimmed leading silence.", 128_000);
         var setRange = new SetTrimRangeRequest(clipId, requested);
         var prepareRequest = new PrepareExportRequest(clipId, CutMode.StreamCopy, 10_000_000);
-        var prepared = new PreparedExport(clipId, effective, CutMode.Precise, 10_000_000);
+        var prepared = new PreparedExport(clipId, effective, CutMode.Precise, 10_000_000, Exports.ExportMethod.EncodeToFit, null);
 
         // Assert
         await Assert.That(state.CurrentClip).IsEqualTo(clip);

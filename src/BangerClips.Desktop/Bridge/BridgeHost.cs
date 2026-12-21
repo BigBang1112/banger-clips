@@ -1,5 +1,7 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Text.Json;
+using BangerClips.Core.Agents;
 using BangerClips.Core.Jobs;
 using BangerClips.Desktop.Files;
 
@@ -17,11 +19,51 @@ internal sealed class BridgeHost(
     IFfmpegJobRunner runner)
 {
     private static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(250);
+
+    // A suggestion analyzes up to 40 s of footage, which takes a while on a slow device; a page that never answers,
+    // because it was closed or reloaded mid-call, must not hold the agent forever.
+    private static readonly TimeSpan AgentCallTimeout = TimeSpan.FromMinutes(5);
     private static readonly JsonElement Acknowledged = JsonSerializer.SerializeToElement(true, BridgeJsonContext.Default.Boolean);
 
     private readonly Lock sync = new();
     private CancellationTokenSource? runningJob;
     private DestinationFolder? destination;
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<AgentToolResult>> agentCalls = new();
+    private int nextAgentCall;
+    private volatile bool agentAccess;
+
+    /// <summary>Whether the user turned on agent access in the editor page.</summary>
+    public bool AgentAccess => agentAccess;
+
+    /// <summary>
+    /// Runs a tool call from the MCP companion in the editor page. The host refuses it while access is off; the page
+    /// checks again, so a page that reloaded with access off refuses it too.
+    /// </summary>
+    public async Task<AgentToolResult> CallEditorAsync(AgentPipeRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        if (!agentAccess)
+        {
+            return AgentToolResult.Failure(AgentTools.AccessOff);
+        }
+
+        var id = Interlocked.Increment(ref nextAgentCall);
+        var answer = new TaskCompletionSource<AgentToolResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        agentCalls[id] = answer;
+        try
+        {
+            await SendAsync(BridgeMessage.AgentCall(id, request.Tool, request.Arguments));
+            return await answer.Task.WaitAsync(AgentCallTimeout, cancellationToken);
+        }
+        catch (TimeoutException)
+        {
+            return AgentToolResult.Failure("BangerClips didn't answer in time. The editor may have been closed or reloaded.");
+        }
+        finally
+        {
+            agentCalls.TryRemove(id, out _);
+        }
+    }
 
     public Task HandleAsync(string message, Uri? source)
     {
@@ -90,10 +132,24 @@ internal sealed class BridgeHost(
                 return await PickDestinationAsync();
             case "saveOutputTo":
                 return await SaveOutputToAsync(request);
+            case "setAgentAccess":
+                agentAccess = Read(request, BridgeJsonContext.Default.AgentAccessPayload).Enabled;
+                return Acknowledged;
+            case "agentResult":
+                var result = Read(request, BridgeJsonContext.Default.AgentResultPayload);
+                if (agentCalls.TryGetValue(result.CallId, out var answer))
+                {
+                    answer.TrySetResult(new AgentToolResult(result.IsError, result.Text));
+                }
+
+                return Acknowledged;
             default:
                 throw new NotSupportedException($"The desktop host does not handle '{request.Type}'.");
         }
     }
+
+    private static T Read<T>(BridgeRequest request, System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) =>
+        request.Payload.Deserialize(typeInfo) ?? throw new ArgumentException($"'{request.Type}' needs a payload.");
 
     private static IdPayload ReadId(BridgeRequest request) =>
         request.Payload.Deserialize(BridgeJsonContext.Default.IdPayload) ??

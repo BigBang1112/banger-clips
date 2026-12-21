@@ -8,6 +8,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/BangerClips.Core.Tests/BangerClips.Core.Tests.csproj" />
     <Project Path="tests/BangerClips.Desktop.Tests/BangerClips.Desktop.Tests.csproj" />
+    <Project Path="tests/BangerClips.Mcp.Tests/BangerClips.Mcp.Tests.csproj" />
     <Project Path="tests/BangerClips.Web.Tests/BangerClips.Web.Tests.csproj" />
   </Folder>
 </Solution>

@@ -48,6 +48,7 @@ export type FfmpegCore = "core" | "core-mt" | "native";
 export interface RuntimeInfo {
     readonly crossOriginIsolated: boolean;
     readonly core: FfmpegCore;
+    readonly agentTransport: "webmcp" | "desktop" | "none";
 }
 
 const tools: readonly string[] = ["Ffmpeg", "Ffprobe"] satisfies FfmpegTool[];

@@ -181,14 +181,21 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
 - **Static web app** [WebMCP imperative API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)
   - Opt-in WebMCP tools registered through a small TypeScript adapter.
   - Check browser support at runtime; unregister tools when access is turned off.
+  - Tools are registered with `document.modelContext.registerTool(tool, { signal })`, and aborting the signal unregisters them. The checkbox only appears when `registerTool` exists.
+  - A thrown error reaches the agent only as a generic "Tool execution failed", so a refusal comes back as a result, `{"error": "…"}`, that says why. MCP tool errors do the same.
 - **PhotinoX** [MCP C# SDK transports](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html), [.NET current-user pipe behavior](https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/11/namedpipeserverstream-unix-permissions)
   - The companion uses the official C# MCP SDK over stdio.
   - It forwards typed commands to the live editor through a current-user-only named pipe.
   - Check opt-in on each call; return a clear error when the app is closed or access is disabled.
+  - The companion ships in `mcp/` beside the app and connects anew for each call: one JSON request and one JSON response, each on a line of at most 1 MiB. The app creates the pipe `BangerClips.Agent` with `CurrentUserOnly` and `FirstPipeInstance`, so another process can't create it first. A second window leaves it to the first.
+  - The app forwards a call to the page only while the page reports access on. The page checks again, so a reload, which turns access off, refuses calls too. A call the page doesn't answer within 5 minutes fails.
 - **Tools**
   - Both transports expose `get_editor_state`, `get_trim_suggestion`, `set_trim_range`, and `prepare_export` with matching contracts and session clip IDs.
   - Tools inspect the current clip, edit draft ranges, and prepare export settings.
   - Folder access and file writes require direct user action in the app.
+  - Core holds the definitions (names, descriptions, JSON schemas) and the dispatcher. The browser registers them and the companion lists them, and both run calls through the same dispatcher in the page.
+  - Arguments are read strictly: no unknown properties, no numbers given as strings, and camelCase enum names only (`streamCopy`, `precise`).
+  - A new clip ID is issued each time a clip opens, so a call meant for an earlier clip is refused. `prepare_export` fills in the export options and shows the review; only the user's **Export** starts it. Access is per session and never saved.
 
 ## Desktop updates
 

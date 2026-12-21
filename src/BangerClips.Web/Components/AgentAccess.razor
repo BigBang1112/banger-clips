@@ -1,0 +1,94 @@
+@using System.Text.Json
+@using BangerClips.Core.Agents
+@using BangerClips.Web.Agents
+@using BangerClips.Web.Interop
+@implements IAsyncDisposable
+@inject EditorModule Editor
+@inject EditorAgent Agent
+
+@if (runtime is { AgentTransport: "webmcp" or "desktop" })
+{
+    <section class="agent-access" aria-label="Agent access">
+        <ReuCheckbox IsChecked="Agent.Enabled" IsCheckedChanged="SetEnabledAsync">Let AI agents use the trim editor</ReuCheckbox>
+        <p class="muted">
+            @(runtime.AgentTransport == "desktop"
+                ? "Agents connected through the BangerClips MCP companion can read the open clip, suggest and set its range, and prepare an export."
+                : "Agents in this browser can read the open clip, suggest and set its range, and prepare an export through WebMCP.")
+            They can't open, export, or save files; you start every export yourself.
+        </p>
+        @if (problem is not null)
+        {
+            <p role="alert">@problem</p>
+        }
+    </section>
+}
+
+@code {
+    private RuntimeInfo? runtime;
+    private DotNetObjectReference<EditorAgent>? agentReference;
+    private bool changing;
+    private string? problem;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender)
+        {
+            runtime = await Editor.DescribeRuntimeAsync();
+            StateHasChanged();
+        }
+    }
+
+    private async Task SetEnabledAsync(bool enabled)
+    {
+        if (changing)
+        {
+            return;
+        }
+
+        changing = true;
+        problem = null;
+        try
+        {
+            if (enabled)
+            {
+                agentReference ??= DotNetObjectReference.Create(Agent);
+                await Editor.EnableAgentToolsAsync(
+                    JsonSerializer.Serialize(AgentTools.All, AgentJsonContext.Default.IReadOnlyListAgentTool),
+                    agentReference);
+            }
+            else
+            {
+                await Editor.DisableAgentToolsAsync();
+            }
+
+            Agent.SetEnabled(enabled);
+        }
+        catch (EditorInteropException exception)
+        {
+            problem = $"Agent access could not be {(enabled ? "turned on" : "turned off")}: {exception.Message}";
+            if (!enabled)
+            {
+                // Calls are refused whatever the browser did, so access is off even if unregistering failed.
+                Agent.SetEnabled(false);
+            }
+        }
+        finally
+        {
+            changing = false;
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Agent.SetEnabled(false);
+        try
+        {
+            await Editor.DisableAgentToolsAsync();
+        }
+        catch (Exception exception) when (exception is EditorInteropException or JSDisconnectedException)
+        {
+        }
+
+        agentReference?.Dispose();
+    }
+}

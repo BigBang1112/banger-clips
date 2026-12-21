@@ -8,10 +8,13 @@ public static class TestBrowser
     public const float StartupTimeoutMilliseconds = 30_000;
     public const float FfmpegTimeoutMilliseconds = 90_000;
 
-    public static Task<IBrowser> LaunchAsync(IPlaywright playwright)
+    /// <summary>Turns on WebMCP, which is still behind an origin trial, so a test can register and call tools.</summary>
+    public const string WebMcpFeature = "--enable-features=WebMCP";
+
+    public static Task<IBrowser> LaunchAsync(IPlaywright playwright, params string[] arguments)
     {
         ArgumentNullException.ThrowIfNull(playwright);
-        return playwright.Chromium.LaunchAsync(new() { Channel = Channel() });
+        return playwright.Chromium.LaunchAsync(new() { Channel = Channel(), Args = arguments });
     }
 
     // CI uses the Chromium build pinned by Playwright; local runs use the installed browser so no download is needed.

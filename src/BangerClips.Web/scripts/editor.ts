@@ -1,3 +1,4 @@
+import * as agents from "./agents";
 import { desktopHost } from "./desktop-host";
 import * as files from "./files";
 import type { FileSource, FileState } from "./files";
@@ -77,9 +78,18 @@ export function setInputValue(input: unknown, value: unknown): void {
 }
 
 export function describeRuntime(): RuntimeInfo {
+    const agentTransport = agents.agentTransport();
     return desktopHost === undefined
-        ? runner.describeRuntime()
-        : { crossOriginIsolated: globalThis.crossOriginIsolated, core: "native" };
+        ? { ...runner.describeRuntime(), agentTransport }
+        : { crossOriginIsolated: globalThis.crossOriginIsolated, core: "native", agentTransport };
+}
+
+export function enableAgentTools(toolsJson: unknown, handler: unknown): Promise<void> {
+    return agents.enableAgentTools(expectString(toolsJson, "toolsJson"), expectDotNetObject(handler, "handler"));
+}
+
+export function disableAgentTools(): Promise<void> {
+    return agents.disableAgentTools();
 }
 
 export function runJob(job: unknown, inputFileId: unknown, progress: unknown): Promise<JobOutcome> {

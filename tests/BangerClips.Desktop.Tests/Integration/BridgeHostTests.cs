@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using BangerClips.Core;
+using BangerClips.Core.Agents;
 using BangerClips.Core.Jobs;
 using BangerClips.Desktop.Bridge;
 using BangerClips.Desktop.Ffmpeg;
@@ -188,6 +189,39 @@ public sealed class BridgeHostTests
         {
             work.Delete(recursive: true);
         }
+    }
+
+    [Test]
+    public async Task AgentCallsReachThePageOnlyWhileAccessIsOn(CancellationToken cancellationToken)
+    {
+        var shell = new FakeShell();
+        var grants = new FileGrants();
+        using var exports = new ExportStore();
+        using var runner = new NativeJobRunner(FfmpegTools.Bundled, grants, exports);
+        var bridge = new BridgeHost(shell, AppOrigin, grants, exports, runner);
+        using var arguments = JsonDocument.Parse("""{"clipId":"4b7e2f1a-9c3d-4e5f-8a6b-1c2d3e4f5a6b"}""");
+        var request = new AgentPipeRequest(AgentTools.GetTrimSuggestion, arguments.RootElement);
+
+        var refused = await bridge.CallEditorAsync(request, cancellationToken);
+        await Assert.That(refused).IsEqualTo(AgentToolResult.Failure(AgentTools.AccessOff));
+        await Assert.That(shell.Sent).IsEmpty();
+
+        await bridge.HandleAsync(Request(1, "setAgentAccess", new { enabled = true }), AppOrigin);
+        await Assert.That(bridge.AgentAccess).IsTrue();
+        var calling = bridge.CallEditorAsync(request, cancellationToken);
+        var call = await shell.WaitForMessageAsync("agentCall", cancellationToken);
+        await Assert.That(call.GetProperty("tool").GetString()).IsEqualTo(AgentTools.GetTrimSuggestion);
+        await Assert.That(call.GetProperty("arguments").GetProperty("clipId").GetString()).IsEqualTo("4b7e2f1a-9c3d-4e5f-8a6b-1c2d3e4f5a6b");
+
+        // An answer for a call that isn't waiting is ignored, so a stale page can't answer a later call.
+        await bridge.HandleAsync(Request(2, "agentResult", new { callId = 999, isError = false, text = "stale" }), AppOrigin);
+        await bridge.HandleAsync(
+            Request(3, "agentResult", new { callId = call.GetProperty("id").GetInt32(), isError = false, text = """{"summary":"none"}""" }), AppOrigin);
+        await Assert.That(await calling).IsEqualTo(new AgentToolResult(false, """{"summary":"none"}"""));
+
+        await bridge.HandleAsync(Request(4, "setAgentAccess", new { enabled = false }), AppOrigin);
+        await Assert.That(await bridge.CallEditorAsync(request, cancellationToken)).IsEqualTo(AgentToolResult.Failure(AgentTools.AccessOff));
+        await Assert.That(shell.Sent.Count(message => message.GetProperty("kind").GetString() == "agentCall")).IsEqualTo(1);
     }
 
     // A junction needs no elevation, unlike a symbolic link, and is followed just the same by naive enumeration.

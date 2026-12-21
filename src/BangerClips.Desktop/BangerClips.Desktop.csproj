@@ -56,4 +56,25 @@
       </ResolvedFileToPublish>
     </ItemGroup>
   </Target>
+
+  <!-- The MCP companion that agent clients start over stdio. It ships in its own folder, so its dependencies stay
+       apart from the app's. -->
+  <Target Name="PublishMcpCompanion" AfterTargets="ComputeFilesToPublish">
+    <PropertyGroup>
+      <McpPublishDirectory>$([MSBuild]::NormalizeDirectory('$(MSBuildProjectDirectory)', '$(IntermediateOutputPath)', 'mcp-publish'))</McpPublishDirectory>
+    </PropertyGroup>
+    <RemoveDir Directories="$(McpPublishDirectory)" />
+    <MSBuild Projects="../BangerClips.Mcp/BangerClips.Mcp.csproj"
+             Targets="Publish"
+             Properties="Configuration=$(Configuration);PublishDir=$(McpPublishDirectory)"
+             RemoveProperties="RuntimeIdentifier;SelfContained;PublishSelfContained;PublishSingleFile;PublishAot;PublishTrimmed;NoBuild;OutputPath" />
+    <ItemGroup>
+      <PublishedMcpFile Include="$(McpPublishDirectory)**/*" />
+      <ResolvedFileToPublish Include="@(PublishedMcpFile)">
+        <RelativePath>mcp/%(PublishedMcpFile.RecursiveDir)%(PublishedMcpFile.Filename)%(PublishedMcpFile.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+        <ExcludeFromSingleFile>true</ExcludeFromSingleFile>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>

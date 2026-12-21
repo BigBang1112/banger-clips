@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsTestProject>true</IsTestProject>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="TUnit" />
+    <PackageReference Include="ModelContextProtocol" />
+    <!-- The integration tests start the companion as an agent client does, from its build output. -->
+    <ProjectReference Include="../../src/BangerClips.Mcp/BangerClips.Mcp.csproj" />
+  </ItemGroup>
+</Project>

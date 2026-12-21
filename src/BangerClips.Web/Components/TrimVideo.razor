@@ -1,11 +1,16 @@
 @using System.Globalization
 @using BangerClips.Core
+@using BangerClips.Core.Agents
+@using BangerClips.Core.Cleanup
 @using BangerClips.Core.Exports
 @using BangerClips.Core.Jobs
 @using BangerClips.Core.Media
+@using BangerClips.Web.Agents
 @using BangerClips.Web.Interop
 @implements IAsyncDisposable
+@implements IEditorCommands
 @inject EditorModule Editor
+@inject EditorAgent Agent
 @inject IFfmpegJobRunner Runner
 
 <section class="trim" aria-labelledby="trim-heading">
@@ -146,6 +151,9 @@
 
     private OpenedFile? file;
     private MediaProbe? probe;
+    // Agents name the clip by this, so a call meant for one clip can't change another the user opened since.
+    private Guid clipId;
+    private TrimSuggestionResult? suggestion;
     private long startMs;
     private long endMs;
     private string startText = string.Empty;
@@ -175,6 +183,7 @@
         if (firstRender)
         {
             selfReference = DotNetObjectReference.Create(this);
+            Agent.Attach(this);
             fileSource = await Editor.AttachFileSourceAsync(fileInput, dropZone, selfReference);
             runtime = await Editor.DescribeRuntimeAsync();
             StateHasChanged();
@@ -209,6 +218,8 @@
         }
 
         file = opened;
+        clipId = Guid.NewGuid();
+        suggestion = null;
         probe = null;
         plan = null;
         probing = true;
@@ -341,11 +352,14 @@
         return true;
     }
 
-    private async Task ReviewAsync()
+    private Task ReviewAsync() => ReviewExportAsync();
+
+    /// <returns>Whether the export was planned; otherwise the status says why not.</returns>
+    private async Task<bool> ReviewExportAsync()
     {
         if (file is null || probe is null || !TryReadLimit(out var limit))
         {
-            return;
+            return false;
         }
 
         await ReleaseExportAsync();
@@ -359,10 +373,12 @@
                 new ExportRequest(file.Id, file.Name, probe, new TrimRange(startMs, endMs), mode, limit),
                 CancellationToken.None);
             status = "Check the export below, then start it.";
+            return true;
         }
         catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
         {
             status = $"The export could not be prepared: {exception.Message}";
+            return false;
         }
         finally
         {
@@ -498,8 +514,117 @@
     private static string DescribeSavings(long originalBytes, long exportBytes) =>
         exportBytes < originalBytes ? $"{ByteSizes.Format(originalBytes - exportBytes)} smaller" : "no smaller than the original";
 
+    private EditorClip? CurrentClip =>
+        file is not null && probe is { HasVideo: true }
+            ? new EditorClip(clipId, file.Name, probe.DurationMilliseconds, new TrimRange(startMs, endMs))
+            : null;
+
+    private (OpenedFile File, MediaProbe Probe) RequireClip(Guid id)
+    {
+        if (file is null || probe is not { HasVideo: true } || probing)
+        {
+            throw new AgentToolException("No clip is open in the trim editor. Ask the user to open one.");
+        }
+
+        if (id != clipId)
+        {
+            throw new AgentToolException("That clip is no longer open. Call get_editor_state for the current clip ID.");
+        }
+
+        return (file, probe);
+    }
+
+    private void RequireIdle()
+    {
+        if (Busy)
+        {
+            throw new AgentToolException("The editor is busy with an export. Wait for it to finish, or ask the user to cancel it.");
+        }
+    }
+
+    public ValueTask<EditorState> GetEditorStateAsync(CancellationToken cancellationToken) =>
+        ValueTask.FromResult(new EditorState(CurrentClip));
+
+    public async ValueTask<TrimSuggestionResult> GetTrimSuggestionAsync(Guid id, CancellationToken cancellationToken)
+    {
+        var (current, _) = RequireClip(id);
+        if (suggestion?.ClipId == id)
+        {
+            return suggestion;
+        }
+
+        status = "An agent asked for a trim suggestion; looking for inactive footage…";
+        StateHasChanged();
+        try
+        {
+            var analysis = await new ClipAnalyzer(Runner, runtime?.EncoderThreads).AnalyzeAsync(current.Id, current.Name, cancellationToken);
+            var result = new TrimSuggestionResult(id, analysis.Suggestion, analysis.Summary);
+            if (clipId == id)
+            {
+                suggestion = result;
+                status = $"An agent looked for inactive footage. {analysis.Summary}";
+            }
+
+            return result;
+        }
+        catch (Exception exception) when (exception is InvalidDataException or EditorInteropException)
+        {
+            status = $"The clip could not be analyzed: {exception.Message}";
+            throw new AgentToolException(status, exception);
+        }
+        finally
+        {
+            StateHasChanged();
+        }
+    }
+
+    public async ValueTask<EditorClip> SetTrimRangeAsync(SetTrimRangeRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        var (_, current) = RequireClip(request.ClipId);
+        RequireIdle();
+        if (!request.Range.FitsWithin(current.DurationMilliseconds))
+        {
+            throw new AgentToolException($"endMilliseconds must be at most the clip's duration, {current.DurationMilliseconds} ms.");
+        }
+
+        SetRange(request.Range.StartMilliseconds, request.Range.EndMilliseconds);
+        status = $"An agent set the range to {Timestamps.Format(startMs)}–{Timestamps.Format(endMs)}. Review the export to check it.";
+        StateHasChanged();
+        await Editor.SeekPreviewAsync(video, startMs);
+        return CurrentClip!;
+    }
+
+    public async ValueTask<PreparedExport> PrepareExportAsync(PrepareExportRequest request, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        RequireClip(request.ClipId);
+        RequireIdle();
+        mode = request.PreferredMode;
+        limitEnabled = request.MaximumBytes is not null;
+        if (request.MaximumBytes is { } maximum)
+        {
+            // Bytes are whole millionths of a megabyte, so the field shows the exact limit.
+            limitUnit = "MB";
+            limitText = (maximum / 1_000_000m).ToString("0.######", CultureInfo.InvariantCulture);
+        }
+
+        plan = null;
+        StateHasChanged();
+        if (!await ReviewExportAsync() || plan is null)
+        {
+            StateHasChanged();
+            throw new AgentToolException(status);
+        }
+
+        status = "An agent prepared this export. Check it below, then press Export to start it.";
+        StateHasChanged();
+        return new PreparedExport(request.ClipId, plan.EffectiveRange, plan.Request.Mode, plan.Request.MaximumBytes, plan.Method, plan.EstimatedBytes);
+    }
+
     public async ValueTask DisposeAsync()
     {
+        Agent.Detach(this);
         jobCancellation?.Cancel();
         if (fileSource is not null)
         {

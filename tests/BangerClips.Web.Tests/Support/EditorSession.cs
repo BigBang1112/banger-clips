@@ -53,6 +53,35 @@ public sealed class EditorSession : IAsyncDisposable
 
     public ILocator CleanupStatus => Page.GetByTestId("cleanup-status");
 
+    public Task<bool> HasWebMcpAsync() => Page.EvaluateAsync<bool>("() => typeof document.modelContext?.getTools === 'function'");
+
+    /// <returns>The names of the tools the page registered with WebMCP, in order.</returns>
+    public async Task<IReadOnlyList<string>> ListWebMcpToolsAsync() =>
+        await Page.EvaluateAsync<string[]>("async () => (await document.modelContext.getTools()).map(tool => tool.name)");
+
+    /// <summary>Calls a tool through the browser's WebMCP registry, as an agent in the browser does.</summary>
+    /// <returns>Whether the call succeeded, and its result or error message.</returns>
+    public async Task<(bool Succeeded, string Text)> CallWebMcpToolAsync(string name, object arguments)
+    {
+        var outcome = await Page.EvaluateAsync<System.Text.Json.JsonElement>("""
+            async ([name, input]) => {
+                const tool = (await document.modelContext.getTools()).find(candidate => candidate.name === name);
+                if (tool === undefined) {
+                    return { succeeded: false, text: `No tool named ${name}.` };
+                }
+                try {
+                    const result = await document.modelContext.executeTool(tool, input);
+                    const text = typeof result === "string" ? result : JSON.stringify(result);
+                    const parsed = JSON.parse(text);
+                    return typeof parsed?.error === "string" ? { succeeded: false, text: parsed.error } : { succeeded: true, text };
+                } catch (error) {
+                    return { succeeded: false, text: error instanceof Error ? error.message : String(error) };
+                }
+            }
+            """, new object[] { name, arguments });
+        return (outcome.GetProperty("succeeded").GetBoolean(), outcome.GetProperty("text").GetString() ?? string.Empty);
+    }
+
     public ILocator ClipRow(string relativePath) => Page.Locator($"[data-testid=clip-row][data-path=\"{relativePath}\"]");
 
     /// <summary>Writes a file to the private folder the folder picker hands out.</summary>
@@ -117,11 +146,12 @@ public sealed class EditorSession : IAsyncDisposable
     public static async Task<EditorSession> StartAsync(
         bool crossOriginIsolated,
         CancellationToken cancellationToken,
-        bool privateFolders = false)
+        bool privateFolders = false,
+        bool webMcp = false)
     {
         var site = await PublishedSite.StartAsync("/BangerClips/", crossOriginIsolated, cancellationToken);
         var playwright = await Playwright.CreateAsync();
-        var browser = await TestBrowser.LaunchAsync(playwright);
+        var browser = await TestBrowser.LaunchAsync(playwright, webMcp ? [TestBrowser.WebMcpFeature] : []);
         var context = await browser.NewContextAsync(new() { AcceptDownloads = true });
         if (privateFolders)
         {

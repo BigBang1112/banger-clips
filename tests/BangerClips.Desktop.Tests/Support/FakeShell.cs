@@ -48,6 +48,21 @@ internal sealed class FakeShell : IDesktopShell
         return Task.CompletedTask;
     }
 
+    public async Task<JsonElement> WaitForMessageAsync(string kind, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (true)
+        {
+            if (sent.FirstOrDefault(message => message.GetProperty("kind").GetString() == kind) is { ValueKind: JsonValueKind.Object } found)
+            {
+                return found;
+            }
+
+            await Task.Delay(10, timeout.Token).ConfigureAwait(false);
+        }
+    }
+
     public JsonElement ResponseTo(int id) => sent.Single(message =>
         message.GetProperty("kind").GetString() == "response" && message.GetProperty("id").GetInt32() == id);
 }

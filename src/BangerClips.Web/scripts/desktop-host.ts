@@ -1,3 +1,4 @@
+import type { AgentToolCall } from "./agents";
 import type { FileState } from "./files";
 import type { SaveDestination, ScannedFile, ScannedFolder } from "./folders";
 import { isRecord } from "./interop";
@@ -33,6 +34,7 @@ export class DesktopHost {
     readonly #external: PhotinoExternal;
     readonly #pending = new Map<number, PendingRequest>();
     #nextId = 1;
+    #agentHandler: AgentToolCall | undefined;
 
     constructor(external: PhotinoExternal) {
         this.#external = external;
@@ -60,6 +62,11 @@ export class DesktopHost {
             return;
         }
 
+        if (message.kind === "agentCall") {
+            void this.#answerAgent(message.id, message.tool, message.arguments);
+            return;
+        }
+
         const pending = this.#pending.get(message.id);
         if (pending === undefined) {
             return;
@@ -77,6 +84,31 @@ export class DesktopHost {
                 pending.reject(new Error(typeof message.error === "string" ? message.error : "The desktop host failed."));
             }
         }
+    }
+
+    // Calls come from the MCP companion through the host, which waits for this answer to each one.
+    async #answerAgent(callId: number, tool: unknown, input: unknown): Promise<void> {
+        let result: { isError: boolean; text: string };
+        if (typeof tool !== "string") {
+            result = { isError: true, text: "The tool call has no tool name." };
+        } else if (this.#agentHandler === undefined) {
+            result = { isError: true, text: "Agent access is off in BangerClips." };
+        } else {
+            try {
+                result = await this.#agentHandler(tool, input);
+            } catch (reason: unknown) {
+                result = { isError: true, text: reason instanceof Error ? reason.message : String(reason) };
+            }
+        }
+        await this.#request("agentResult", { callId, ...result });
+    }
+
+    setAgentHandler(handler: AgentToolCall | undefined): void {
+        this.#agentHandler = handler;
+    }
+
+    async setAgentAccess(enabled: boolean): Promise<void> {
+        await this.#request("setAgentAccess", { enabled });
     }
 
     async openFile(): Promise<OpenedFile | null> {
