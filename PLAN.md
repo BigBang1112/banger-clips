@@ -1,76 +1,235 @@
 # BangerClips plan
 
-BangerClips is a local video trimmer for people who collect clips and want to reclaim disk space. The same Blazor WebAssembly app runs on a static HTTPS site and inside PhotinoX.
+Local video trimmer for people who collect clips and want to reclaim disk space. One Blazor WebAssembly app runs on a static HTTPS site and inside PhotinoX.
 
 ## First release
 
-- **Trim a video** — Open or drop a clip, preview it, adjust start and end handles or enter timestamps, then export one kept range.
-- **Fit a maximum file size** — Optionally enter a limit in MB or MiB. Keep the approved range, show when re-encoding is needed, and verify the finished file against the limit.
-- **Clean up folders** — Add folders, scan their subfolders, and review suggested cuts with a preview and estimated savings. Adjust, approve, or skip each clip, then export the approved queue. Default to lossless stream copy for this workflow.
-- Process videos on the device. Export to separate files so users can verify the results before removing originals in their file manager.
+- **Trim a video**
+  - Open or drop a clip and preview it.
+  - Adjust start and end handles or enter timestamps.
+  - Export one kept range.
+- **Fit a maximum file size**
+  - Optional limit in MB or MiB.
+  - Keep the approved range and show when re-encoding is needed.
+  - Verify the finished file against the limit.
+- **Clean up folders**
+  - Add folders and scan their subfolders.
+  - Review suggested cuts with a preview and estimated savings.
+  - Adjust, approve, or skip each clip, then export the approved queue.
+  - Default to lossless stream copy.
+- **Everywhere**
+  - Process videos on the device.
+  - Export to separate files, so users verify results before removing originals in their file manager.
 
 ## Project structure and hosting
 
-- `BangerClips.Core` holds trim ranges, suggestions, render and size rules, and editor command contracts. The UI and both agent integrations use the same commands and validation.
-- `BangerClips.Web` contains the standalone Blazor UI and TypeScript modules for file access, playback, ffmpeg.wasm, and WebMCP. Publish `wwwroot` to static HTTPS hosting with the WASM MIME type and relative asset and worker URLs. Test root and subpath deployments. [Blazor WebAssembly deployment](https://learn.microsoft.com/en-us/aspnet/core/blazor/host-and-deploy/?view=aspnetcore-11.0), [Blazor app base path](https://learn.microsoft.com/en-us/aspnet/core/blazor/host-and-deploy/app-base-path?view=aspnetcore-11.0).
-- `BangerClips.Desktop` packages the same published web assets and serves them offline to PhotinoX over loopback. Use native dialogs and scoped, seekable file access for desktop folders. Accept typed commands from the exact app origin and pass granted file IDs across the bridge. Start desktop validation on Windows. [PhotinoX](https://github.com/ivanvoyager/PhotinoX).
-- `BangerClips.Mcp` is the desktop stdio companion. The installed companion forwards requests to the running editor.
+- **`BangerClips.Core`**
+  - Trim ranges, suggestions, render and size rules, FFmpeg job definitions, and editor command contracts.
+  - The UI and both agent integrations use the same commands and validation.
+- **`BangerClips.Web`**
+  - Standalone Blazor UI plus TypeScript modules for file access, playback, ffmpeg.wasm, and WebMCP.
+  - Publish `wwwroot` to static HTTPS hosting with the WASM MIME type and relative asset and worker URLs.
+  - Prefer a host that sends the cross-origin isolation headers multithreaded FFmpeg needs ([FFmpeg](#ffmpeg)).
+  - Test root and subpath deployments. [Blazor WebAssembly deployment](https://learn.microsoft.com/en-us/aspnet/core/blazor/host-and-deploy/?view=aspnetcore-11.0), [Blazor app base path](https://learn.microsoft.com/en-us/aspnet/core/blazor/host-and-deploy/app-base-path?view=aspnetcore-11.0)
+- **`BangerClips.Desktop`**
+  - Packages the same published web assets and serves them offline to PhotinoX over loopback.
+  - Runs native FFmpeg instead of ffmpeg.wasm.
+  - Native dialogs and scoped, seekable file access for desktop folders.
+  - Accepts typed commands only from the exact app origin; passes granted file IDs across the bridge.
+  - Validate on Windows first. [PhotinoX](https://github.com/ivanvoyager/PhotinoX)
+- **`BangerClips.Mcp`**
+  - Desktop stdio companion that forwards requests to the running editor.
 
 ## Build, quality, and TypeScript
 
-- Target `net11.0` and C# 15. Pin a compatible stable SDK (`rollForward: disable`, `allowPrerelease: false`) and the `Microsoft.Testing.Platform` test runner in `global.json`.
-- Use central NuGet versions (`Directory.Packages.props`), committed lock files (`packages.lock.json`, with platform-specific restores redirected under `obj/`), and a 72-hour NuGet cooldown (`minPublishAgeHours="72"`) for automatic version selection. Enable NuGet auditing across all transitive dependencies and fail builds on high and critical advisories (`NU1903`, `NU1904`), leaving low and moderate advisories (`NU1901`, `NU1902`) visible as warnings.
-- Enable nullable references, .NET analyzers, `EnforceCodeStyleInBuild`, and `TreatWarningsAsErrors`. Apply `Meziantou.Analyzer` (selective mode) and `Microsoft.VisualStudio.Threading.Analyzers` globally, and escalate correctness rules to errors in `.editorconfig`: folder-matching namespaces (`IDE0130`), platform compatibility (`CA1416`), disposal (`CA2000`), `ValueTask` usage (`CA2012`), `CancellationToken` forwarding (`CA2016`), exact stream reads (`CA2022`), source layout (`MA0240`, `MA0241`), synchronous waits (`VSTHRD002`), and unawaited TUnit assertions (`TUnitAssertions0002`).
-- Keep one handwritten C# type per file (a top-level entry point occupies the file's type slot) via `BannedSyntaxes.SourceLayout.txt`, use file-scoped namespaces matching folders, and verify whitespace formatting with `dotnet format whitespace`.
-- Keep `BangerClips.Core` AOT- and trim-compatible (`IsAotCompatible`). In `BangerClips.Mcp`, ban `System.Console` via `Microsoft.CodeAnalysis.BannedApiAnalyzers` (`BannedSymbols.txt`) because stdout carries only MCP messages; write diagnostics through logging or stderr with a justified suppression if needed.
-- Write app-owned browser modules, workers, and interop in TypeScript. Use Bun to build browser entry points as ES modules and minify them for Release. Feed the generated assets into the Blazor publish so it can fingerprint, compress, and package them. Pin Bun, commit `bun.lock`, and use `bun install --frozen-lockfile` when adding the first app-owned modules. [Bun bundler](https://bun.sh/docs/bundler).
-- Enable `strict`, `noUncheckedIndexedAccess`, and `exactOptionalPropertyTypes`. Use DOM types for browser interop and Web Worker types for workers. Run `tsc --noEmit` and type-aware ESLint (zero warnings) in CI for those modules, including checks for explicit `any`, unsafe assignments or calls, and unhandled promises. [TypeScript compiler options](https://www.typescriptlang.org/tsconfig/), [typescript-eslint configurations](https://typescript-eslint.io/users/configs/#strict-type-checked).
-- Use typed request and result shapes for Blazor interop, worker messages, the PhotinoX bridge, and WebMCP. Validate incoming payloads as `unknown` before using them. Pass IDs, timing, and status across Blazor interop and keep video bytes in the file and worker layer.
+- **SDK**
+  - Target `net11.0` and C# 15.
+  - Pin in `global.json`: a stable SDK (`rollForward: disable`, `allowPrerelease: false`) and the `Microsoft.Testing.Platform` test runner.
+- **NuGet**
+  - Central versions (`Directory.Packages.props`).
+  - Committed lock files (`packages.lock.json`); platform-specific restores go under `obj/`.
+  - 72-hour cooldown for automatic version selection (`minPublishAgeHours="72"`).
+  - Audit all transitive dependencies: fail on high and critical advisories (`NU1903`, `NU1904`), keep low and moderate (`NU1901`, `NU1902`) as warnings.
+- **Analyzers**
+  - Nullable references, .NET analyzers, `EnforceCodeStyleInBuild`, `TreatWarningsAsErrors`.
+  - `Meziantou.Analyzer` (selective mode) and `Microsoft.VisualStudio.Threading.Analyzers` on every project.
+  - Errors in `.editorconfig`: folder-matching namespaces (`IDE0130`), platform compatibility (`CA1416`), disposal (`CA2000`), `ValueTask` usage (`CA2012`), `CancellationToken` forwarding (`CA2016`), exact stream reads (`CA2022`), source layout (`MA0240`, `MA0241`), synchronous waits (`VSTHRD002`), unawaited TUnit assertions (`TUnitAssertions0002`).
+- **Code layout**
+  - One handwritten C# type per file via `BannedSyntaxes.SourceLayout.txt`; a top-level entry point counts as the file's type.
+  - File-scoped namespaces matching folders.
+  - Whitespace verified with `dotnet format whitespace`.
+- **Project rules**
+  - `BangerClips.Core` stays AOT- and trim-compatible (`IsAotCompatible`).
+  - `BangerClips.Mcp` bans `System.Console` (`Microsoft.CodeAnalysis.BannedApiAnalyzers`, `BannedSymbols.txt`) because stdout carries only MCP messages. Diagnostics go through logging, or stderr with a justified suppression.
+- **TypeScript build**
+  - App-owned browser modules, workers, and interop are TypeScript.
+  - Bun builds entry points as ES modules, minified for Release. [Bun bundler](https://bun.sh/docs/bundler)
+  - Output feeds the Blazor publish, which fingerprints, compresses, and packages it.
+  - Pin Bun, commit `bun.lock`, and use `bun install --frozen-lockfile` once the first modules land.
+- **TypeScript checks**
+  - `strict`, `noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`.
+  - DOM types for browser interop, Web Worker types for workers.
+  - CI runs `tsc --noEmit` and type-aware ESLint with zero warnings, covering explicit `any`, unsafe assignments or calls, and unhandled promises. [TypeScript compiler options](https://www.typescriptlang.org/tsconfig/), [typescript-eslint configurations](https://typescript-eslint.io/users/configs/#strict-type-checked)
+- **Boundaries**
+  - Typed request and result shapes for Blazor interop, worker messages, the PhotinoX bridge, and WebMCP.
+  - Validate incoming payloads as `unknown` before use.
+  - Only IDs, timing, and status cross Blazor interop.
+  - Video bytes stay in the file and worker layer on the web and in the native host on desktop; they never cross the PhotinoX bridge.
 
-## FFmpeg WebAssembly
+## FFmpeg
 
-- Use upstream `@ffmpeg/ffmpeg` and the single-threaded `@ffmpeg/core` directly from TypeScript. Pin compatible versions, host the worker and WASM assets with the app, and load them on the first probe or export. [ffmpeg.wasm project](https://github.com/ffmpegwasm/ffmpeg.wasm), [FFmpeg worker API](https://ffmpegwasm.netlify.app/docs/api/ffmpeg/classes/ffmpeg/).
-- Preview local files with object URLs. Use WORKERFS where supported to read inputs on demand, with a size-checked fallback. Process one job at a time, release resources after each job, and restart the worker on cancellation. Test representative footage and show a clear error for files beyond the supported size. [Emscripten file systems](https://emscripten.org/docs/api_reference/Filesystem-API.html), [ffmpeg.wasm limits](https://ffmpegwasm.netlify.app/docs/faq/).
-- Start with MP4/MOV footage with H.264 video and AAC audio where present. Verify supported tracks and preview behavior with real files. Check the chosen core's distribution requirements and include the required notices and source materials. [FFmpeg licensing](https://ffmpeg.org/legal.html).
+- **Web** runs ffmpeg.wasm. **Desktop** runs native FFmpeg: several times faster, hardware encoders, no WebAssembly memory limit, and no file bytes through the PhotinoX bridge. [ffmpeg.wasm performance](https://ffmpegwasm.netlify.app/docs/performance/)
+
+### Shared jobs
+
+- `BangerClips.Core` defines each probe, detection, and render as a job: inputs, arguments, expected outputs, and verification checks.
+- Runners report progress, cancellation, and results through one contract, so both platforms produce the same cut points, effective ranges, and size estimates.
+- Pin the same FFmpeg release for native builds and the ffmpeg.wasm core; CI runs the same render cases on both runners.
+- Start with MP4/MOV, H.264 video, and AAC audio where present. Verify supported tracks and preview behavior with real files.
+- Include each FFmpeg build's required notices and source materials. BangerClips is GPLv3, so GPL builds (such as with x264) are compatible. [FFmpeg licensing](https://ffmpeg.org/legal.html)
+
+### Web (ffmpeg.wasm)
+
+- **Loading** [ffmpeg.wasm project](https://github.com/ffmpegwasm/ffmpeg.wasm), [FFmpeg worker API](https://ffmpegwasm.netlify.app/docs/api/ffmpeg/classes/ffmpeg/)
+  - Use upstream `@ffmpeg/ffmpeg` directly from TypeScript.
+  - Load `@ffmpeg/core-mt` when `crossOriginIsolated` is true, `@ffmpeg/core` otherwise; both take the same jobs.
+  - Pin compatible versions, self-host the worker and WASM assets, and load them on the first probe or export.
+- **Cross-origin isolation** [Cross-origin isolation](https://developer.mozilla.org/en-US/docs/Web/API/Window/crossOriginIsolated)
+  - `@ffmpeg/core-mt` needs `SharedArrayBuffer`, which requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
+  - All assets are self-hosted, so `require-corp` blocks nothing.
+  - Prefer a host that sends the headers over a service worker that adds them, which costs a reload on first visit.
+- **Threads**: size with `load({ threads })` and lower it for jobs with many inputs; the core has a fixed pool of 64 threads.
+- **Files and jobs** [Emscripten file systems](https://emscripten.org/docs/api_reference/Filesystem-API.html), [ffmpeg.wasm limits](https://ffmpegwasm.netlify.app/docs/faq/)
+  - Preview local files with object URLs.
+  - Read inputs on demand with WORKERFS where supported, with a size-checked fallback; write outputs outside the read-only mount.
+  - One job at a time; release resources after each job; restart the worker on cancellation.
+  - Test representative footage and show a clear error for jobs beyond the 4 GB WebAssembly memory limit.
+
+### Desktop (native FFmpeg)
+
+- **Binaries**
+  - Ship pinned `ffmpeg` and `ffprobe` for each runtime in the desktop package.
+  - Build them in CI, or download pinned builds checked against recorded SHA-256 hashes.
+  - Run them as separate processes; don't link FFmpeg.
+- **Running jobs**
+  - One job at a time.
+  - Arguments as a list (`ProcessStartInfo.ArgumentList`), never a shell string.
+  - `-nostdin` and `-protocol_whitelist file,pipe`, so inputs can only reference local files.
+  - Progress from `-progress pipe:1`; cancel by ending the process tree and deleting partial outputs.
+- **Encoders**
+  - Default to the web build's software encoders so results match.
+  - Opt-in hardware encoders (NVENC, Quick Sync, AMF, VideoToolbox) when `ffmpeg -encoders` lists them and a short test encode succeeds.
+  - Same export verification for hardware-encoded output.
+- **Preview**: serve granted files through the loopback server with HTTP range requests, scoped to granted file IDs.
+- **Security**: native FFmpeg parses inputs with the user's permissions, not in a browser sandbox. Treat inputs as untrusted and ship FFmpeg security releases through desktop updates.
 
 ### Render modes
 
-- **Keep original quality** — Copy compatible video and audio packets at safe cut points, retain playback metadata, and show the effective range before approval. Favor keeping the selected footage if the requested start falls between safe boundaries. Flag tracks that cannot be preserved.
-- **Precise cut** — Use source timestamps and a high-quality encode when the user needs exact boundaries. Preserve resolution, frame timing, and playback properties where supported. Show any quality or track changes before export.
-- **Fit maximum size** — Try stream copy when it can meet the approved range and cap. If an encode is needed, reserve space for audio and container overhead, then use the duration to set a video bitrate. Measure the finalized file, retry overshoots within a bounded attempt count, and report an error if the range cannot fit.
-- Verify completed exports for duration and expected streams. For capped exports, publish only after checking the exact byte count and confirming the approved range is intact. [FFmpeg seeking, stream copy, and encoding options](https://ffmpeg.org/ffmpeg.html).
+- **Keep original quality**
+  - Copy compatible video and audio packets at safe cut points; retain playback metadata.
+  - Show the effective range before approval; if the requested start falls between safe boundaries, keep the selected footage.
+  - Flag tracks that cannot be preserved.
+- **Precise cut**
+  - Source timestamps and a high-quality encode for exact boundaries.
+  - Preserve resolution, frame timing, and playback properties where supported.
+  - Show any quality or track changes before export.
+- **Fit maximum size**
+  - Try stream copy when it meets the approved range and cap.
+  - Otherwise encode: reserve space for audio and container overhead, then set the video bitrate from the duration.
+  - Measure the finalized file, retry overshoots a bounded number of times, and report an error if the range cannot fit.
+- **Verification** [FFmpeg seeking, stream copy, and encoding options](https://ffmpeg.org/ffmpeg.html)
+  - Check every export for duration and expected streams.
+  - Publish capped exports only after checking the exact byte count and that the approved range is intact.
 
 ## Folder cleanup
 
-- Scan roots chosen by the user. On the web, use `showDirectoryPicker()` where supported and a `webkitdirectory` input as the fallback. On desktop, enumerate with native file access and skip linked directories. Show relative paths and per-file errors while the queue proceeds. [Directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), [Relative paths from folder input](https://developer.mozilla.org/en-US/docs/Web/API/File/webkitRelativePath).
-- Inspect short windows at the start and end of each clip for black frames, frozen or low-motion footage, and silence where audio exists. Use conservative thresholds, leave a small buffer around activity, and leave the range intact when evidence or savings are weak. [FFmpeg detection filters](https://ffmpeg.org/ffmpeg-filters.html).
-- Show the reason, requested and effective cut bounds, and expected size savings. Let the user preview both boundaries and edit, approve, or skip the suggestion.
-- Save validated exports to a separate destination, preserving the folder tree where directory writes are available. Offer distinctly named downloads otherwise. Check for source changes before exporting, avoid overwriting existing files, and flag exports that would save no space.
-- Report the measured size difference for each export and pair it with the original for manual cleanup.
+- **Scanning** [Directory picker](https://developer.mozilla.org/en-US/docs/Web/API/Window/showDirectoryPicker), [Relative paths from folder input](https://developer.mozilla.org/en-US/docs/Web/API/File/webkitRelativePath)
+  - Scan only roots the user chose.
+  - Web: `showDirectoryPicker()` where supported, `webkitdirectory` input as the fallback.
+  - Desktop: native enumeration, skipping linked directories.
+  - Show relative paths and per-file errors while the queue proceeds.
+- **Suggestions** [FFmpeg detection filters](https://ffmpeg.org/ffmpeg-filters.html)
+  - Inspect short windows at each clip's start and end for black frames, frozen or low-motion footage, and silence where audio exists.
+  - Conservative thresholds and a small buffer around activity; leave the range intact when evidence or savings are weak.
+  - Show the reason, requested and effective bounds, and expected savings.
+  - Let the user preview both boundaries and edit, approve, or skip.
+- **Export**
+  - Save validated exports to a separate destination, preserving the folder tree where directory writes are available; otherwise offer distinctly named downloads.
+  - Check for source changes first, never overwrite existing files, and flag exports that save no space.
+  - Report the measured size difference per export, paired with the original for manual cleanup.
 
 ## Agent integration
 
-- **Static web app** — Register opt-in WebMCP tools through a small TypeScript adapter. Check browser support at runtime and unregister tools when access is turned off. [WebMCP imperative API](https://developer.chrome.com/docs/ai/webmcp/imperative-api).
-- **PhotinoX** — Use the official C# MCP SDK over stdio in the companion. Connect to the live desktop editor through a current-user-only named pipe and forward typed commands. Check opt-in on each call and return a clear error when the app is closed or access is disabled. [MCP C# SDK transports](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html), [.NET current-user pipe behavior](https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/11/namedpipeserverstream-unix-permissions).
-- Both transports expose `get_editor_state`, `get_trim_suggestion`, `set_trim_range`, and `prepare_export` with matching contracts and session clip IDs. Tools inspect the current clip, edit draft ranges, and prepare export settings. Folder access and file writes require direct user action in the app.
+- **Static web app** [WebMCP imperative API](https://developer.chrome.com/docs/ai/webmcp/imperative-api)
+  - Opt-in WebMCP tools registered through a small TypeScript adapter.
+  - Check browser support at runtime; unregister tools when access is turned off.
+- **PhotinoX** [MCP C# SDK transports](https://csharp.sdk.modelcontextprotocol.io/v2/concepts/transports/transports.html), [.NET current-user pipe behavior](https://learn.microsoft.com/en-us/dotnet/core/compatibility/core-libraries/11/namedpipeserverstream-unix-permissions)
+  - The companion uses the official C# MCP SDK over stdio.
+  - It forwards typed commands to the live editor through a current-user-only named pipe.
+  - Check opt-in on each call; return a clear error when the app is closed or access is disabled.
+- **Tools**
+  - Both transports expose `get_editor_state`, `get_trim_suggestion`, `set_trim_range`, and `prepare_export` with matching contracts and session clip IDs.
+  - Tools inspect the current clip, edit draft ranges, and prepare export settings.
+  - Folder access and file writes require direct user action in the app.
+
+## Desktop updates
+
+- **Velopack** [Velopack](https://docs.velopack.io/)
+  - Package `BangerClips.Desktop` with Velopack and update from GitHub Releases.
+  - Per-user installs without admin rights, delta packages when available, updates applied after the app exits.
+  - Covers Windows, macOS, and Linux like PhotinoX; maintained successor to Squirrel.
+- **App code**
+  - Call `VelopackApp.Build().Run()` first in `Program.cs`, before the loopback server starts.
+  - Skip update checks when the copy isn't installed, such as development builds and tests.
+  - Keep the updater behind a small interface so view models can be tested with a fake.
+- **Package contents**
+  - The Windows installer installs the ASP.NET Core Runtime and WebView2 through Velopack's prerequisite support; switch to a self-contained publish if that proves unreliable.
+  - Pinned FFmpeg executables; delta updates skip them unless an FFmpeg release ships.
+  - `BangerClips.Mcp`, so the companion and editor always share one command contract.
+  - MCP clients register the companion at the install's stable path, which survives updates. The companion exits when the editor closes so updates can replace its files.
+- **Checking and installing**
+  - Check at startup and on demand, with a setting to turn checks off.
+  - The only network request the desktop app makes on its own.
+  - Show the new version and release notes, download in the background, and install on restart or quit, never during an export.
+- **Releasing**
+  - Triggered by a version tag; each runtime publishes on its own runner and is smoke-tested.
+  - Pack with `vpk` pinned in `dotnet-tools.json`, building deltas against the previous release.
+  - Attest the packages and upload them to a draft release that a person publishes.
+  - One channel per runtime; pre-releases stay off the stable channel.
+  - Releases are not code-signed; the release notes and README warn that SmartScreen and Gatekeeper flag the first install.
 
 ## Reuniverse UI
 
-- Use `Reuniverse.Razor` for the layout, theme, and controls, including the minified stylesheet and theme script from its package. Match the timeline and trim handles to the library's typography, colors, and focus treatment. [Reuniverse source](https://github.com/BigBang1112/reuniverse).
-- Keep two entry points, **Trim video** and **Clean up folder**. Give the preview and timeline priority, keep export controls nearby, and make the trim handles keyboard accessible.
+- Use `Reuniverse.Razor` for layout, theme, and controls, including its minified stylesheet and theme script. [Reuniverse source](https://github.com/BigBang1112/reuniverse)
+- Match the timeline and trim handles to the library's typography, colors, and focus treatment.
+- Two entry points: **Trim video** and **Clean up folder**.
+- Preview and timeline get priority, export controls stay nearby, and trim handles are keyboard accessible.
 
 ## Build order and verification
 
-1. **Compatibility**
-   - Publish a Reuniverse-styled page. Confirm the same build can preview, probe, and render a representative clip in the browser and in a packaged PhotinoX window.
-2. **Single-video editing**
-   - Verify a lossless cut, a precise cut, and a capped export. Check the finished file's size and stream timing and confirm cancellation leaves the next render usable.
-3. **Folder cleanup**
-   - Scan a nested fixture, review and adjust a suggestion, approve an export, and verify the saved file retains its encoded streams. Check a failed input, a destination collision, and accurate savings reporting.
-4. **Agent support**
-   - Exercise WebMCP in a supported browser and stdio MCP from a real client in the packaged app. Check that tools update the live draft and still require user confirmation before exporting.
+1. **Compatibility**: publish a Reuniverse-styled page; preview, probe, and render a representative clip in the browser with both ffmpeg.wasm cores and with native FFmpeg in a packaged PhotinoX window.
+2. **Single-video editing**: lossless cut, precise cut, and capped export; check size and stream timing; cancellation leaves the next render usable.
+3. **Folder cleanup**: scan a nested fixture, adjust a suggestion, approve an export, and confirm the saved file keeps its encoded streams; check a failed input, a destination collision, and savings reporting.
+4. **Agent support**: WebMCP in a supported browser and stdio MCP from a real client in the packaged app; tools update the live draft and exports still need user confirmation.
+5. **Desktop updates**: update an installed older release to a newer one after exit; check a delta update, that updates wait for a running export, and that the MCP companion still connects.
 
-- Use TUnit on `Microsoft.Testing.Platform` for trim ranges, suggestion rules, size calculations, and export validation. Keep unit tests fast and in-process under `[UnitTest]` with `Method_Scenario_ExpectedResult` naming and Arrange / Act / Assert structure, and browser or process tests under `[IntegrationTest]`. Enforce test categories and unit test naming automatically with convention tests (`TestConventionTests`).
-- Collect Cobertura line coverage with `coverage.config` and render reports with pinned `dotnet-reportgenerator-globaltool` (`dotnet-tools.json`). CI verifies formatting (`dotnet format whitespace`), locked restores, and a minimum of 75% line coverage across the tested .NET assemblies (expanding coverage scope to include `BangerClips.Desktop` and `BangerClips.Mcp` as their application logic and tests land).
-- Run C# browser tests with TUnit and Playwright for .NET against the published app in CI. Use Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation. Cover nested folder import, keyboard editing, and an export that fits the exact byte cap. Smoke-test Firefox and WebKit for the browser fallback. [Playwright for .NET](https://playwright.dev/dotnet/docs/library).
-- Smoke-test the packaged PhotinoX app separately for native folder selection, offline rendering, and the stdio connection.
+### Testing
+
+- **Unit and integration tests**
+  - TUnit on `Microsoft.Testing.Platform` for trim ranges, suggestion rules, size calculations, and export validation.
+  - Fast in-process unit tests under `[UnitTest]`, with `Method_Scenario_ExpectedResult` names and Arrange / Act / Assert.
+  - Browser and process tests under `[IntegrationTest]`.
+  - Convention tests (`TestConventionTests`) enforce categories and unit test naming.
+- **Coverage**
+  - Cobertura line coverage with `coverage.config`; reports from `dotnet-reportgenerator-globaltool` pinned in `dotnet-tools.json`.
+  - CI verifies formatting (`dotnet format whitespace`), locked restores, and at least 75% line coverage across the tested .NET assemblies.
+  - Add `BangerClips.Desktop` and `BangerClips.Mcp` to coverage as their logic and tests land.
+- **Browser tests** [Playwright for .NET](https://playwright.dev/dotnet/docs/library)
+  - TUnit with Playwright for .NET against the published app in CI.
+  - Chromium for real ffmpeg.wasm renders and downloads, including an impossible cap and cancellation.
+  - Run on a test server that sends the isolation headers (`@ffmpeg/core-mt`) and one that doesn't (`@ffmpeg/core`).
+  - Cover nested folder import, keyboard editing, and an export that fits the exact byte cap.
+  - Smoke-test Firefox and WebKit for the browser fallback.
+- **Desktop tests**
+  - CI runs the shared render cases through the native runner and checks that cut points, effective ranges, and verification results match the ffmpeg.wasm runs.
+  - Smoke-test the packaged PhotinoX app for native folder selection, offline rendering with the bundled FFmpeg, and the stdio connection.
