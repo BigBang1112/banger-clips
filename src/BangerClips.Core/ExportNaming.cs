@@ -12,10 +12,20 @@ public static class ExportNaming
         return KnownContainers.Contains(extension) ? extension : ".mp4";
     }
 
-    public static string TrimmedFileName(string sourceName)
+    /// <summary>The container of a re-encoded export. H.264 has no place in WebM, so those become Matroska.</summary>
+    public static string EncodedContainerExtension(string sourceName)
+    {
+        var extension = ContainerExtension(sourceName);
+        return extension == ".webm" ? ".mkv" : extension;
+    }
+
+    public static string TrimmedFileName(string sourceName) => TrimmedFileName(sourceName, ContainerExtension(sourceName));
+
+    public static string TrimmedFileName(string sourceName, string extension)
     {
         ArgumentNullException.ThrowIfNull(sourceName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(extension);
         var baseName = Path.GetFileNameWithoutExtension(sourceName);
-        return $"{(baseName.Length > 0 ? baseName : "clip")} (trimmed){ContainerExtension(sourceName)}";
+        return $"{(baseName.Length > 0 ? baseName : "clip")} (trimmed){extension}";
     }
 }

@@ -13,7 +13,7 @@ let loaded: Promise<FFmpeg> | undefined;
 let runningJob: AbortController | undefined;
 let jobNumber = 0;
 const logLines: string[] = [];
-const outputs = new Map<string, Blob>();
+const outputs = new Map<string, File>();
 
 function assetUrl(path: string): string {
     return new URL(path, moduleUrl).href;
@@ -91,7 +91,8 @@ export async function runJob(job: FfmpegJob, inputFileId: string, progress: DotN
     };
 
     try {
-        const file = getFile(inputFileId);
+        // Exports are read back to verify them, so an input can also be an earlier output.
+        const file = outputs.get(inputFileId) ?? getFile(inputFileId);
         ffmpeg = await load();
         ffmpeg.on("progress", onProgress);
         logLines.length = 0;
@@ -143,7 +144,7 @@ export async function runJob(job: FfmpegJob, inputFileId: string, progress: DotN
                     throw new Error(`FFmpeg returned ${argument.value} as text.`);
                 }
                 const id = crypto.randomUUID();
-                outputs.set(id, new Blob([data as Uint8Array<ArrayBuffer>], { type: file.type }));
+                outputs.set(id, new File([data as Uint8Array<ArrayBuffer>], argument.value, { type: file.type }));
                 files.push({ name: argument.value, id, bytes: data.byteLength });
             }
         }

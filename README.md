@@ -61,9 +61,11 @@ dotnet tool run reportgenerator -reports:"TestResults/*.cobertura.xml" \
   -targetdir:TestResults/coverage-report -reporttypes:"Html;MarkdownSummaryGithub;Cobertura"
 ```
 
-The Desktop tests run on Windows only. Their integration tests run the bundled FFmpeg on `tests/Fixtures/sample.mp4`: they probe it, trim it, cancel a running job, and send the same requests the editor page sends over the PhotinoX bridge. They don't open a window.
+Two fixtures back the integration tests: `tests/Fixtures/sample.mp4` (4 s of 320×180 H.264 and AAC with a keyframe every second) and `tests/Fixtures/long.mp4` (20 s of 480×270 with a keyframe every 2 s, long enough to cancel an export in the browser).
 
-The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also trim `tests/Fixtures/sample.mp4` (4 s of H.264 and AAC with a keyframe every second) with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't. Run these commands from the repository root.
+The Desktop tests run on Windows only. Their integration tests run the bundled FFmpeg: they probe and trim the fixtures in each export mode, including a size limit that has to be met to the byte, cancel a running job, and send the same requests the editor page sends over the PhotinoX bridge. They don't open a window.
+
+The TUnit browser integration tests use Playwright for .NET to check the published app at the root and a subpath. They also export the fixtures with both FFmpeg cores, once from a server that sends the cross-origin isolation headers and once from one that doesn't: a stream copy that starts at an earlier keyframe, a precise cut, a size limit met to the byte, an impossible limit, and a cancelled export followed by one that succeeds. A keyboard test moves the trim handles frame by frame. Run these commands from the repository root.
 
 ```sh
 dotnet publish src/BangerClips.Web -c Release -o artifacts/web

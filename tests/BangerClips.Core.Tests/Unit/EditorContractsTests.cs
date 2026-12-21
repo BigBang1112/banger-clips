@@ -18,8 +18,8 @@ public sealed class EditorContractsTests
         var state = new EditorState(clip);
         var suggestion = new TrimSuggestion(requested, effective, "Trimmed leading silence.", 128_000);
         var setRange = new SetTrimRangeRequest(clipId, requested);
-        var prepareRequest = new PrepareExportRequest(clipId, RenderMode.StreamCopy, 10_000_000);
-        var prepared = new PreparedExport(clipId, effective, RenderMode.Precise, 10_000_000);
+        var prepareRequest = new PrepareExportRequest(clipId, CutMode.StreamCopy, 10_000_000);
+        var prepared = new PreparedExport(clipId, effective, CutMode.Precise, 10_000_000);
 
         // Assert
         await Assert.That(state.CurrentClip).IsEqualTo(clip);
@@ -32,9 +32,9 @@ public sealed class EditorContractsTests
         await Assert.That(suggestion.EstimatedSavingsBytes).IsEqualTo(128_000);
         await Assert.That(setRange.ClipId).IsEqualTo(clipId);
         await Assert.That(setRange.Range).IsEqualTo(requested);
-        await Assert.That(prepareRequest.PreferredMode).IsEqualTo(RenderMode.StreamCopy);
+        await Assert.That(prepareRequest.PreferredMode).IsEqualTo(CutMode.StreamCopy);
         await Assert.That(prepareRequest.MaximumBytes).IsEqualTo(10_000_000);
         await Assert.That(prepared.EffectiveRange).IsEqualTo(effective);
-        await Assert.That(prepared.Mode).IsEqualTo(RenderMode.Precise);
+        await Assert.That(prepared.Mode).IsEqualTo(CutMode.Precise);
     }
 }

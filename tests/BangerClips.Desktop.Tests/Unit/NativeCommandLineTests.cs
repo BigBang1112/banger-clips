@@ -1,7 +1,8 @@
-using BangerClips.Core;
 using BangerClips.Core.Jobs;
+using BangerClips.Core;
 using BangerClips.Desktop.Ffmpeg;
 using BangerClips.Desktop.Tests.Support;
+using TUnit.Assertions.Enums;
 
 namespace BangerClips.Desktop.Tests.Unit;
 
@@ -29,7 +30,7 @@ public sealed class NativeCommandLineTests
             "-t", "2.000", "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-map_metadata", "0",
             "-avoid_negative_ts", "make_zero", "-movflags", "+faststart",
             "file:" + Path.Combine(Output, "export.mp4")
-        ]);
+        ], CollectionOrdering.Matching);
     }
 
     [Test]
@@ -44,7 +45,7 @@ public sealed class NativeCommandLineTests
             "-v", "error", "-print_format", "json", "-show_format", "-show_streams",
             "-protocol_whitelist", "file,pipe", "file:" + Input,
             "-o", "file:" + Path.Combine(Output, "probe.json")
-        ]);
+        ], CollectionOrdering.Matching);
     }
 
     [Test]

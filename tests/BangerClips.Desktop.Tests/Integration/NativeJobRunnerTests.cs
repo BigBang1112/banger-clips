@@ -33,7 +33,7 @@ public sealed class NativeJobRunnerTests
         await Assert.That(probe.DurationMilliseconds).IsBetween(4_000, 4_030);
         await Assert.That(probe.Streams).IsEquivalentTo(
         [
-            new MediaStreamInfo(0, "video", "h264", 320, 180),
+            new MediaStreamInfo(0, "video", "h264", 320, 180, 30),
             new MediaStreamInfo(1, "audio", "aac", null, null)
         ]);
     }

@@ -38,4 +38,6 @@ public sealed class WasmJobRunner(EditorModule editor) : IFfmpegJobRunner
         return outcome.Result?.Deserialize(JobsJsonContext.Default.JobResult) ??
             throw new EditorInteropException("The FFmpeg runner returned no result.");
     }
+
+    public ValueTask ReleaseOutputAsync(string outputId) => editor.ReleaseOutputAsync(outputId);
 }

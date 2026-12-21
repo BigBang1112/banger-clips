@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Text;
 using System.Text.RegularExpressions;
 using BangerClips.Web.Tests.Support;
@@ -6,74 +5,153 @@ using Microsoft.Playwright;
 
 namespace BangerClips.Web.Tests.Integration;
 
+/// <summary>Each export runs once per ffmpeg.wasm core: without cross-origin isolation (single-threaded) and with it.</summary>
 [IntegrationTest]
 public sealed class TrimVideoTests
 {
-    private static readonly string Fixture = Path.Combine(AppContext.BaseDirectory, "Fixtures", "sample.mp4");
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task StreamCopyStartsAtThePreviousKeyframe(bool crossOriginIsolated, CancellationToken cancellationToken)
+    {
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated, cancellationToken);
+        await editor.OpenAsync(EditorSession.SampleFixture, "0:04.022");
+        await Assertions.Expect(editor.Page.GetByLabel("Video details")).ToContainTextAsync("h264 320×180, aac");
+
+        await editor.SetRangeAsync("1.5", "3");
+        await editor.ReviewAsync();
+        await Assertions.Expect(editor.Page.GetByTestId("effective-range")).ToContainTextAsync("Keeps 0:01.000 to 0:03.000");
+        await Assertions.Expect(editor.Review).ToContainTextAsync("Starts 0:00.500 before your start");
+        await Assertions.Expect(editor.Page.GetByTestId("method")).ToContainTextAsync("Keeps the original quality");
+
+        await editor.ExportAsync();
+        var exported = await editor.SaveAsync("sample (trimmed).mp4");
+        var bytes = await File.ReadAllBytesAsync(exported, cancellationToken);
+        await Assert.That(bytes.Length).IsLessThan((int)new FileInfo(EditorSession.SampleFixture).Length);
+        await Assert.That(Encoding.ASCII.GetString(bytes, 4, 4)).IsEqualTo("ftyp");
+
+        // Stream copy keeps whole packets from the keyframe at 1 s, so it may run a little past 3 s but never ends
+        // before it.
+        await editor.OpenAsync(exported, new Regex(@"^0:02\.[0-3]\d\d$"));
+        await Assertions.Expect(editor.Page.GetByLabel("Video details")).ToContainTextAsync("h264 320×180, aac");
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
 
     [Test]
-    [Arguments(false, "single-threaded")]
-    [Arguments(true, "multithreaded")]
-    public async Task StreamCopyExportDownloadsShorterMp4(
-        bool crossOriginIsolated,
-        string engine,
-        CancellationToken cancellationToken)
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task PreciseCutKeepsExactlyTheRange(bool crossOriginIsolated, CancellationToken cancellationToken)
     {
-        await using var site = await PublishedSite.StartAsync("/BangerClips/", crossOriginIsolated, cancellationToken);
-        using var playwright = await Playwright.CreateAsync();
-        await using var browser = await TestBrowser.LaunchAsync(playwright);
-        await using var context = await browser.NewContextAsync(new() { AcceptDownloads = true });
-        var page = await context.NewPageAsync();
-        var pageErrors = new ConcurrentQueue<string>();
-        page.PageError += (_, error) => pageErrors.Enqueue(error);
-        page.Console += (_, message) =>
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated, cancellationToken);
+        await editor.OpenAsync(EditorSession.SampleFixture, "0:04.022");
+
+        await editor.SetRangeAsync("1.5", "3");
+        await editor.ChoosePreciseCutAsync();
+        await editor.ReviewAsync();
+        await Assertions.Expect(editor.Page.GetByTestId("effective-range")).ToContainTextAsync("Keeps 0:01.500 to 0:03.000");
+        await Assertions.Expect(editor.Page.GetByTestId("method")).ToContainTextAsync("Re-encodes the video with H.264");
+
+        await editor.ExportAsync();
+        var exported = await editor.SaveAsync("sample (trimmed).mp4");
+
+        // FFmpeg 5 counts the AAC encoder delay of copied audio, which can add one audio frame.
+        await editor.OpenAsync(exported, new Regex(@"^0:01\.5[0-4]\d$"));
+        await Assertions.Expect(editor.Page.GetByLabel("Video details")).ToContainTextAsync("h264 320×180, aac");
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task SizeLimitIsMetToTheByte(bool crossOriginIsolated, CancellationToken cancellationToken)
+    {
+        const long limit = 80_000;
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated, cancellationToken);
+        await editor.OpenAsync(EditorSession.LongFixture, "0:20.000");
+
+        await editor.SetRangeAsync("2", "8");
+        await editor.LimitSizeAsync("0.08", "MB");
+        await editor.ReviewAsync();
+        await Assertions.Expect(editor.Page.GetByTestId("method")).ToContainTextAsync("Re-encoding is needed");
+        await Assertions.Expect(editor.Review).ToContainTextAsync("exact limit of 80,000 bytes");
+
+        await editor.ExportAsync();
+        var exported = await editor.SaveAsync("long (trimmed).mp4");
+
+        await Assert.That(new FileInfo(exported).Length).IsLessThanOrEqualTo(limit);
+        await editor.OpenAsync(exported, new Regex(@"^0:06\.0[0-4]\d$"));
+        await Assertions.Expect(editor.Page.GetByLabel("Video details")).ToContainTextAsync("h264 480×270, aac");
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
+
+    [Test]
+    public async Task ImpossibleSizeLimitIsReportedWithoutAFile(CancellationToken cancellationToken)
+    {
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated: false, cancellationToken);
+        await editor.OpenAsync(EditorSession.LongFixture, "0:20.000");
+
+        await editor.ChoosePreciseCutAsync();
+        await editor.LimitSizeAsync("0.01", "MB");
+        await editor.ReviewAsync();
+        await editor.StartExportAsync();
+
+        await Assertions.Expect(editor.Status).ToContainTextAsync("can't fit in 10 KiB. Allow at least");
+        await Assertions.Expect(editor.Page.GetByRole(AriaRole.Button, new() { NameRegex = new Regex("^Save ") })).ToHaveCountAsync(0);
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
+
+    [Test]
+    [Arguments(false)]
+    [Arguments(true)]
+    public async Task CancelledExportLeavesTheNextOneWorking(bool crossOriginIsolated, CancellationToken cancellationToken)
+    {
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated, cancellationToken);
+        await editor.OpenAsync(EditorSession.LongFixture, "0:20.000");
+
+        await editor.ChoosePreciseCutAsync();
+        await editor.ReviewAsync();
+        await editor.StartExportAsync();
+        await Assertions.Expect(editor.Status).ToHaveTextAsync("Encoding…", new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
+        await editor.Page.GetByRole(AriaRole.Button, new() { Name = "Cancel" }).ClickAsync();
+        await Assertions.Expect(editor.Status).ToHaveTextAsync("Export cancelled.", new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
+
+        await editor.SetRangeAsync("0", "2");
+        await editor.ReviewAsync();
+        await editor.ExportAsync();
+        var exported = await editor.SaveAsync("long (trimmed).mp4");
+
+        await editor.OpenAsync(exported, new Regex(@"^0:02\.0[0-4]\d$"));
+        await Assert.That(editor.PageErrors).IsEmpty();
+    }
+
+    [Test]
+    public async Task KeyboardMovesTheTrimHandlesByFrames(CancellationToken cancellationToken)
+    {
+        await using var editor = await EditorSession.StartAsync(crossOriginIsolated: false, cancellationToken);
+        await editor.OpenAsync(EditorSession.SampleFixture, "0:04.022");
+        var start = editor.Page.GetByRole(AriaRole.Slider, new() { Name = "Start", Exact = true });
+        var end = editor.Page.GetByRole(AriaRole.Slider, new() { Name = "End", Exact = true });
+
+        // The fixture runs at 30 frames per second, so each arrow key press moves a handle 33 ms.
+        await start.FocusAsync();
+        for (var press = 0; press < 3; press++)
         {
-            if (message.Type == "error")
-            {
-                pageErrors.Enqueue(message.Text);
-            }
-        };
-
-        await page.GotoAsync(site.Url.AbsoluteUri);
-        await Assertions.Expect(page.GetByTestId("runtime"))
-            .ToContainTextAsync(engine, new() { Timeout = TestBrowser.StartupTimeoutMilliseconds });
-
-        await page.GetByTestId("video-input").SetInputFilesAsync(Fixture);
-        await Assertions.Expect(page.GetByTestId("duration"))
-            .ToHaveTextAsync("0:04.022", new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
-        await Assertions.Expect(page.GetByLabel("Video details")).ToContainTextAsync("h264 320×180, aac");
-
-        await page.GetByLabel("Start").FillAsync("1");
-        await page.GetByLabel("End").FillAsync("3");
-        await page.GetByRole(AriaRole.Button, new() { Name = "Export, keep original quality" }).ClickAsync();
-        await Assertions.Expect(page.GetByTestId("status"))
-            .ToContainTextAsync("Exported", new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
-
-        var download = await page.RunAndWaitForDownloadAsync(() =>
-            page.GetByRole(AriaRole.Button, new() { Name = "Save sample (trimmed).mp4" }).ClickAsync());
-        var downloadDirectory = Directory.CreateTempSubdirectory("bangerclips-");
-        try
-        {
-            var exportedPath = Path.Combine(downloadDirectory.FullName, download.SuggestedFilename);
-            await download.SaveAsAsync(exportedPath);
-            var exported = await File.ReadAllBytesAsync(exportedPath, cancellationToken);
-
-            await Assert.That(download.SuggestedFilename).IsEqualTo("sample (trimmed).mp4");
-            await Assert.That(exported.Length).IsLessThan((int)new FileInfo(Fixture).Length);
-            await Assert.That(Encoding.ASCII.GetString(exported, 4, 4)).IsEqualTo("ftyp");
-
-            // The fixture has a keyframe every second, so the copy starts exactly at 1 s. Stream copy keeps whole
-            // packets, so it may run a little past 3 s, but never ends before it.
-            await page.GetByTestId("video-input").SetInputFilesAsync(exportedPath);
-            await Assertions.Expect(page.GetByTestId("duration"))
-                .ToHaveTextAsync(new Regex(@"^0:02\.[0-4]\d\d$"), new() { Timeout = TestBrowser.FfmpegTimeoutMilliseconds });
-            await Assertions.Expect(page.GetByLabel("Video details")).ToContainTextAsync("h264 320×180, aac");
+            await start.PressAsync("ArrowRight");
         }
-        finally
-        {
-            downloadDirectory.Delete(recursive: true);
-        }
 
-        await Assert.That(pageErrors).IsEmpty();
+        await Assertions.Expect(editor.Page.GetByLabel("Start time")).ToHaveValueAsync("0:00.099");
+        await Assertions.Expect(start).ToHaveAttributeAsync("aria-valuetext", "0:00.099");
+
+        // Home would put the end before the start, so it stops one frame after it.
+        await end.FocusAsync();
+        await end.PressAsync("Home");
+        await Assertions.Expect(editor.Page.GetByLabel("End time")).ToHaveValueAsync("0:00.132");
+        await Assertions.Expect(end).ToHaveValueAsync("132");
+        await end.PressAsync("ArrowRight");
+        await Assertions.Expect(editor.Page.GetByLabel("End time")).ToHaveValueAsync("0:00.165");
+
+        await end.PressAsync("End");
+        await Assertions.Expect(editor.Page.GetByLabel("End time")).ToHaveValueAsync("0:04.022");
+        await Assert.That(editor.PageErrors).IsEmpty();
     }
 }

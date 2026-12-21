@@ -99,7 +99,7 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - `@ffmpeg/core-mt` needs `SharedArrayBuffer`, which requires `Cross-Origin-Opener-Policy: same-origin` and `Cross-Origin-Embedder-Policy: require-corp`.
   - All assets are self-hosted, so `require-corp` blocks nothing.
   - Prefer a host that sends the headers over a service worker that adds them, which costs a reload on first visit.
-- **Threads**: `@ffmpeg/core-mt` 0.12 starts a fixed pool of 32 worker threads and `load()` takes no thread count, so cap FFmpeg's own `-threads` per job, lower for jobs with many inputs.
+- **Threads**: `@ffmpeg/core-mt` 0.12 starts a fixed pool of 32 worker threads and `load()` takes no thread count, so cap FFmpeg's own `-threads` per job, lower for jobs with many inputs. Encodes pass `-threads 4` to both the decoder and the encoder there; native FFmpeg chooses its own.
 - **Exit codes**: the 0.12 cores never set `ffprobe`'s exit code, so the web runner treats a probe that wrote all its outputs as successful.
 - **Files and jobs** [Emscripten file systems](https://emscripten.org/docs/api_reference/Filesystem-API.html), [ffmpeg.wasm limits](https://ffmpegwasm.netlify.app/docs/faq/)
   - Preview local files with object URLs.
@@ -133,16 +133,22 @@ Local video trimmer for people who collect clips and want to reclaim disk space.
   - Copy compatible video and audio packets at safe cut points; retain playback metadata.
   - Show the effective range before approval; if the requested start falls between safe boundaries, keep the selected footage.
   - Flag tracks that cannot be preserved.
+  - The review finds the keyframe at or before the start by reading the video packets from 10 s before it (or from the beginning if none is that close), the same keyframe `-ss` lands on for stream copy; the size is estimated from the source's average bitrate.
 - **Precise cut**
   - Source timestamps and a high-quality encode for exact boundaries.
+  - H.264 at CRF 18 with the `faster` preset, so WebAssembly encodes of long clips stay practical; audio is copied, and WebM sources become Matroska because WebM can't hold H.264.
   - Preserve resolution, frame timing, and playback properties where supported.
   - Show any quality or track changes before export.
 - **Fit maximum size**
   - Try stream copy when it meets the approved range and cap.
   - Otherwise encode: reserve space for audio and container overhead, then set the video bitrate from the duration.
   - Measure the finalized file, retry overshoots a bounded number of times, and report an error if the range cannot fit.
+  - CRF 18 under a `-maxrate` ceiling with a one-second buffer: footage that compresses well keeps its quality, and the rest is held to the budget. 2% plus 4 KiB is reserved for the container, AAC gets 32–160 kbit/s depending on the budget, and video below 16 kbit/s is reported as not fitting.
+  - Up to 3 encodes, each scaling the video bitrate by how far over the last one came out, with a 5% margin. A stream copy that comes out over the limit is re-encoded to fit the same approved range.
 - **Verification** [FFmpeg seeking, stream copy, and encoding options](https://ffmpeg.org/ffmpeg.html)
-  - Check every export for duration and expected streams.
+  - Check every export for duration and expected streams by probing the finished file.
+  - Duration tolerances: 100 ms (or two frames) short; 400 ms long for stream copy, whose whole packets and B-frame delay run past the end, and 150 ms long for encodes. Copies must keep their codecs, and video keeps its dimensions.
+  - An export that fails its checks is discarded, not offered for saving.
   - Publish capped exports only after checking the exact byte count and that the approved range is intact.
 
 ## Folder cleanup

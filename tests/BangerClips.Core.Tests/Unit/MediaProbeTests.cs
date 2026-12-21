@@ -68,4 +68,32 @@ public sealed class MediaProbeTests
         // Act & Assert
         await Assert.That(() => MediaProbe.Parse(json)).Throws<InvalidDataException>();
     }
+
+    [Test]
+    public async Task Parse_StartTimeFrameRateAndCoverArt_ReadsThem()
+    {
+        // Arrange
+        const string json = """
+            {
+                "streams": [
+                    { "index": 0, "codec_type": "video", "codec_name": "h264", "avg_frame_rate": "30000/1001" },
+                    { "index": 1, "codec_type": "audio", "codec_name": "aac", "avg_frame_rate": "0/0" },
+                    { "index": 2, "codec_type": "video", "codec_name": "mjpeg", "r_frame_rate": "90000/1", "disposition": { "attached_pic": 1 } }
+                ],
+                "format": { "duration": "2.0", "start_time": "-0.021333" }
+            }
+            """;
+
+        // Act
+        var probe = MediaProbe.Parse(json);
+
+        // Assert
+        await Assert.That(probe.StartSeconds).IsEqualTo(-0.021333m);
+        await Assert.That(probe.Streams[0].FrameRate!.Value).IsEqualTo(30000 / 1001d).Within(1e-9);
+        await Assert.That(probe.Streams[1].FrameRate).IsNull();
+        await Assert.That(probe.Streams[2].IsAttachedPicture).IsTrue();
+        await Assert.That(probe.MainVideo).IsEqualTo(probe.Streams[0]);
+        await Assert.That(probe.VideoStreams.Count()).IsEqualTo(1);
+        await Assert.That(probe.AudioStreams.Count()).IsEqualTo(1);
+    }
 }

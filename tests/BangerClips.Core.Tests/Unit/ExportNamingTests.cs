@@ -32,4 +32,21 @@ public sealed class ExportNamingTests
         // Assert
         await Assert.That(name).IsEqualTo(expected);
     }
+
+    [Test]
+    [Arguments("clip.webm", ".mkv")]
+    [Arguments("clip.MOV", ".mov")]
+    [Arguments("clip.avi", ".mp4")]
+    public async Task EncodedContainerExtension_Source_KeepsItsContainerWhereH264Fits(string sourceName, string expected)
+    {
+        // Act & Assert
+        await Assert.That(ExportNaming.EncodedContainerExtension(sourceName)).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task TrimmedFileName_OtherExtension_UsesIt()
+    {
+        // Act & Assert
+        await Assert.That(ExportNaming.TrimmedFileName("clip.webm", ".mkv")).IsEqualTo("clip (trimmed).mkv");
+    }
 }

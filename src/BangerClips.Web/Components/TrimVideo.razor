@@ -1,4 +1,6 @@
+@using System.Globalization
 @using BangerClips.Core
+@using BangerClips.Core.Exports
 @using BangerClips.Core.Jobs
 @using BangerClips.Core.Media
 @using BangerClips.Web.Interop
@@ -22,7 +24,7 @@
 
     @if (file is not null)
     {
-        <p class="file-name">@file.Name <span class="muted">(@FormatBytes(file.Size))</span></p>
+        <p class="file-name">@file.Name <span class="muted">(@ByteSizes.Format(file.Size))</span></p>
     }
 
     @if (probe is not null)
@@ -36,31 +38,87 @@
 
         <fieldset class="range" disabled="@Busy">
             <legend>Kept range</legend>
-            <label>
-                Start
-                <input type="text" inputmode="decimal" @bind="startText" @bind:event="oninput" aria-describedby="range-help" />
-            </label>
-            <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: true)">Use current frame</ReuButton>
-            <label>
-                End
-                <input type="text" inputmode="decimal" @bind="endText" @bind:event="oninput" aria-describedby="range-help" />
-            </label>
-            <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: false)">Use current frame</ReuButton>
-            <p id="range-help" class="muted">Seconds, or minutes and seconds such as 1:05.250.</p>
+            <TrimTimeline Duration="probe.DurationMilliseconds" Step="FrameStep" Start="startMs" End="endMs"
+                          KeptFrom="plan?.EffectiveRange.StartMilliseconds" Disabled="Busy"
+                          StartChanged="SetStartAsync" EndChanged="SetEndAsync" />
+            <div class="range-fields">
+                <label>
+                    Start time
+                    <input type="text" inputmode="decimal" @bind="startText" @bind:after="ApplyStartTextAsync" aria-describedby="range-help" />
+                </label>
+                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: true)">Use current frame</ReuButton>
+                <label>
+                    End time
+                    <input type="text" inputmode="decimal" @bind="endText" @bind:after="ApplyEndTextAsync" aria-describedby="range-help" />
+                </label>
+                <ReuButton OnClick="() => UsePreviewPositionAsync(isStart: false)">Use current frame</ReuButton>
+            </div>
+            <p id="range-help" class="muted">
+                Length @Timestamps.Format(endMs - startMs). Enter seconds, or minutes and seconds such as 1:05.250; arrow keys move a handle one frame.
+            </p>
+        </fieldset>
+
+        <fieldset class="options" disabled="@Busy">
+            <legend>Export</legend>
+            <ReuRadio Name="render-mode" IsChecked="@(mode == CutMode.StreamCopy)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.StreamCopy)">
+                Keep original quality
+            </ReuRadio>
+            <p class="muted option-help">Copies the video and audio unchanged. The export starts at the keyframe at or before your start.</p>
+            <ReuRadio Name="render-mode" IsChecked="@(mode == CutMode.Precise)" IsCheckedChanged="checkedNow => SetMode(checkedNow, CutMode.Precise)">
+                Precise cut
+            </ReuRadio>
+            <p class="muted option-help">Re-encodes the video with H.264 to start and end on the exact frames; the audio is copied.</p>
+            <div class="limit">
+                <ReuCheckbox IsChecked="limitEnabled" IsCheckedChanged="SetLimitEnabled">Limit the file size</ReuCheckbox>
+                @if (limitEnabled)
+                {
+                    <label>
+                        <span class="visually-hidden">Maximum size</span>
+                        <input type="text" inputmode="decimal" @bind="limitText" @bind:after="InvalidatePlan" aria-label="Maximum size" />
+                    </label>
+                    <select @bind="limitUnit" @bind:after="InvalidatePlan" aria-label="Size unit">
+                        <option value="MB">MB</option>
+                        <option value="MiB">MiB</option>
+                    </select>
+                }
+            </div>
         </fieldset>
 
         <div class="actions">
-            <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportAsync" Disabled="@Busy">Export, keep original quality</ReuButton>
-            @if (jobCancellation is not null)
-            {
-                <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
-                <progress max="@ExpectedOutputMilliseconds" value="@progressMilliseconds" aria-label="Export progress"></progress>
-            }
-            @if (export is not null)
-            {
-                <ReuButton OnClick="SaveExportAsync">Save @ExportNaming.TrimmedFileName(file!.Name)</ReuButton>
-            }
+            <ReuButton OnClick="ReviewAsync" Disabled="@Busy">Review export</ReuButton>
         </div>
+
+        @if (plan is not null)
+        {
+            <section class="review" aria-label="Export review" data-testid="review">
+                <p data-testid="effective-range">
+                    Keeps @Timestamps.Format(plan.EffectiveRange.StartMilliseconds) to @Timestamps.Format(plan.EffectiveRange.EndMilliseconds)
+                    (length @Timestamps.Format(plan.EffectiveRange.DurationMilliseconds)).
+                </p>
+                @if (plan.EarlyStartMilliseconds > 0)
+                {
+                    <p>Starts @Timestamps.Format(plan.EarlyStartMilliseconds) before your start, at the previous keyframe, so none of the selected footage is lost.</p>
+                }
+                <p data-testid="method">@DescribeMethod(plan)</p>
+                <p>@DescribeSize(plan)</p>
+                @if (plan.DroppedStreams.Count > 0)
+                {
+                    <p>Not kept: @string.Join(", ", plan.DroppedStreams.Select(DescribeStream)).</p>
+                }
+                <div class="actions">
+                    <ReuButton Variant="ReuButtonVariant.Blue" OnClick="ExportAsync" Disabled="@Busy">Export</ReuButton>
+                    @if (jobCancellation is not null)
+                    {
+                        <ReuButton Variant="ReuButtonVariant.Red" OnClick="CancelExport">Cancel</ReuButton>
+                        <progress max="@plan.EffectiveRange.DurationMilliseconds" value="@progressMilliseconds" aria-label="Export progress"></progress>
+                    }
+                    @if (outcome?.File is not null)
+                    {
+                        <ReuButton OnClick="SaveExportAsync">Save @outcome.FileName</ReuButton>
+                    }
+                </div>
+            </section>
+        }
     }
 
     <p role="status" class="status" data-testid="status">@status</p>
@@ -88,20 +146,29 @@
 
     private OpenedFile? file;
     private MediaProbe? probe;
+    private long startMs;
+    private long endMs;
     private string startText = string.Empty;
     private string endText = string.Empty;
+    private CutMode mode = CutMode.StreamCopy;
+    private bool limitEnabled;
+    private string limitText = "10";
+    private string limitUnit = "MB";
+    private ExportPlan? plan;
+    private ExportOutcome? outcome;
     private string status = "Open a video to trim it.";
     private RuntimeInfo? runtime;
     private CancellationTokenSource? jobCancellation;
     private long progressMilliseconds;
-    private TrimRange? exportRange;
-    private JobOutputFile? export;
     private bool probing;
+    private bool planning;
     private string? failureLog;
 
-    private bool Busy => probing || jobCancellation is not null;
+    private bool Busy => probing || planning || jobCancellation is not null;
 
-    private long ExpectedOutputMilliseconds => Math.Max(1, exportRange?.DurationMilliseconds ?? 1);
+    private long FrameStep => probe?.MainVideo?.FrameRate is > 0 and var rate ? Math.Max(1, (long)Math.Round(1000 / rate)) : 100;
+
+    private ExportPipeline Pipeline => new(Runner, runtime?.EncoderThreads);
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
@@ -143,6 +210,7 @@
 
         file = opened;
         probe = null;
+        plan = null;
         probing = true;
         status = $"Reading {opened.Name}…";
         failureLog = null;
@@ -160,9 +228,8 @@
             }
 
             probe = MediaProbe.Parse(json);
-            startText = Timestamps.Format(0);
-            endText = Timestamps.Format(probe.DurationMilliseconds);
-            status = probe.HasVideo ? "Choose the range to keep, then export it." : $"{opened.Name} has no video stream.";
+            SetRange(0, probe.DurationMilliseconds);
+            status = probe.HasVideo ? "Choose the range to keep, then review the export." : $"{opened.Name} has no video stream.";
         }
         catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
         {
@@ -175,83 +242,178 @@
         }
     }
 
-    private async Task UsePreviewPositionAsync(bool isStart)
+    private void SetRange(long start, long end)
     {
-        var position = Timestamps.Format(await Editor.GetPreviewPositionAsync(video));
-        if (isStart)
-        {
-            startText = position;
-        }
-        else
-        {
-            endText = position;
-        }
+        startMs = start;
+        endMs = end;
+        startText = Timestamps.Format(start);
+        endText = Timestamps.Format(end);
+        InvalidatePlan();
     }
 
-    private bool TryReadRange(out TrimRange? range)
+    private async Task SetStartAsync(long start)
     {
-        range = null;
+        SetRange(start, endMs);
+        await Editor.SeekPreviewAsync(video, start);
+    }
+
+    private async Task SetEndAsync(long end)
+    {
+        SetRange(startMs, end);
+        await Editor.SeekPreviewAsync(video, end);
+    }
+
+    private Task ApplyStartTextAsync() => ApplyTextAsync(startText, isStart: true);
+
+    private Task ApplyEndTextAsync() => ApplyTextAsync(endText, isStart: false);
+
+    private async Task ApplyTextAsync(string text, bool isStart)
+    {
         if (probe is null)
         {
-            return false;
+            return;
         }
 
-        if (!Timestamps.TryParse(startText, out var start) || !Timestamps.TryParse(endText, out var end))
+        if (!Timestamps.TryParse(text, out var milliseconds))
         {
-            status = "Enter the start and end as seconds or as minutes and seconds.";
-            return false;
+            status = "Enter times as seconds, or as minutes and seconds such as 1:05.250.";
+            return;
         }
 
-        end = Math.Min(end, probe.DurationMilliseconds);
+        milliseconds = Math.Min(milliseconds, probe.DurationMilliseconds);
+        var (start, end) = isStart ? (milliseconds, endMs) : (startMs, milliseconds);
         if (end <= start)
         {
             status = "The end must come after the start.";
+            return;
+        }
+
+        SetRange(start, end);
+        await Editor.SeekPreviewAsync(video, milliseconds);
+    }
+
+    private async Task UsePreviewPositionAsync(bool isStart)
+    {
+        var position = await Editor.GetPreviewPositionAsync(video);
+        await ApplyTextAsync(Timestamps.Format(position), isStart);
+    }
+
+    private void SetMode(bool isChecked, CutMode selected)
+    {
+        if (isChecked)
+        {
+            mode = selected;
+            InvalidatePlan();
+        }
+    }
+
+    private void SetLimitEnabled(bool enabled)
+    {
+        limitEnabled = enabled;
+        InvalidatePlan();
+    }
+
+    private void InvalidatePlan()
+    {
+        if (jobCancellation is null)
+        {
+            plan = null;
+        }
+    }
+
+    private bool TryReadLimit(out long? limit)
+    {
+        limit = null;
+        if (!limitEnabled)
+        {
+            return true;
+        }
+
+        // Accepts either decimal separator, since the field is typed by hand.
+        if (!decimal.TryParse(limitText.Trim().Replace(',', '.'), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var amount) ||
+            amount <= 0)
+        {
+            status = "Enter the maximum size as a number, such as 9.5.";
             return false;
         }
 
-        range = new TrimRange(start, end);
+        limit = ByteSizes.FromMegabytes(amount, binary: limitUnit == "MiB");
         return true;
     }
 
-    private async Task ExportAsync()
+    private async Task ReviewAsync()
     {
-        if (file is null || !TryReadRange(out var range) || range is null)
+        if (file is null || probe is null || !TryReadLimit(out var limit))
         {
             return;
         }
 
         await ReleaseExportAsync();
-        exportRange = range;
+        planning = true;
+        failureLog = null;
+        status = mode == CutMode.StreamCopy ? "Finding the keyframe before your start…" : "Preparing the export…";
+        StateHasChanged();
+        try
+        {
+            plan = await Pipeline.PlanAsync(
+                new ExportRequest(file.Id, file.Name, probe, new TrimRange(startMs, endMs), mode, limit),
+                CancellationToken.None);
+            status = "Check the export below, then start it.";
+        }
+        catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
+        {
+            status = $"The export could not be prepared: {exception.Message}";
+        }
+        finally
+        {
+            planning = false;
+        }
+    }
+
+    private async Task ExportAsync()
+    {
+        if (plan is null)
+        {
+            return;
+        }
+
+        await ReleaseExportAsync();
         progressMilliseconds = 0;
         jobCancellation = new CancellationTokenSource();
-        status = $"Exporting {Timestamps.Format(range.StartMilliseconds)} to {Timestamps.Format(range.EndMilliseconds)}…";
+        status = "Exporting…";
         failureLog = null;
 
-        var progress = new Progress<TimeSpan>(written =>
+        var progress = new Progress<ExportProgress>(report =>
         {
-            progressMilliseconds = Math.Min((long)written.TotalMilliseconds, ExpectedOutputMilliseconds);
+            progressMilliseconds = Math.Min((long)report.Written.TotalMilliseconds, plan.EffectiveRange.DurationMilliseconds);
+            status = report switch
+            {
+                { Stage: ExportStage.Verifying } => "Checking the export…",
+                { Stage: ExportStage.Encoding, Attempt: > 1 } => $"The last attempt was over the limit; encoding again (attempt {report.Attempt} of {ExportPipeline.MaximumEncodeAttempts})…",
+                { Stage: ExportStage.Encoding } => "Encoding…",
+                _ => "Copying…"
+            };
             StateHasChanged();
         });
 
         try
         {
-            var job = FfmpegJobs.StreamCopyTrim(range, "export" + ExportNaming.ContainerExtension(file.Name));
-            var result = await Runner.RunAsync(job, file.Id, progress, jobCancellation.Token);
-            if (!result.Succeeded || result.Files.Count != 1)
+            outcome = await Pipeline.RenderAsync(plan, progress, jobCancellation.Token);
+            if (outcome.File is { } export)
             {
-                status = $"The export failed (FFmpeg exit code {result.ExitCode}).";
-                failureLog = result.Log;
-                return;
+                status = $"Exported {ByteSizes.Format(export.Bytes)}, {DescribeSavings(file!.Size, export.Bytes)}. {DescribeOutcome(outcome)}Save it, then check it before removing the original.";
             }
-
-            export = result.Files[0];
-            status = $"Exported {FormatBytes(export.Bytes)}, {FormatSavings(file.Size, export.Bytes)}. Save it, then check it before removing the original.";
+            else
+            {
+                status = outcome.Failure ?? "The export failed.";
+                failureLog = outcome.Log;
+            }
         }
         catch (OperationCanceledException)
         {
             status = "Export cancelled.";
         }
-        catch (EditorInteropException exception)
+        catch (Exception exception) when (exception is EditorInteropException or InvalidDataException)
         {
             status = $"The export failed: {exception.Message}";
         }
@@ -266,50 +428,75 @@
 
     private async Task SaveExportAsync()
     {
-        if (export is null || file is null)
+        if (outcome?.File is not { } export)
         {
             return;
         }
 
-        var name = ExportNaming.TrimmedFileName(file.Name);
         try
         {
-            if (await Editor.SaveOutputAsync(export.Id, name))
+            if (await Editor.SaveOutputAsync(export.Id, outcome.FileName))
             {
-                status = $"Saved {name}. Check it before removing the original.";
+                // The desktop save dialog lets the user pick another name, so the status doesn't repeat the suggested one.
+                status = "Saved the export. Check it before removing the original.";
             }
         }
         catch (EditorInteropException exception)
         {
-            status = $"{name} was not saved: {exception.Message}";
+            status = $"{outcome.FileName} was not saved: {exception.Message}";
         }
     }
 
     private async Task ReleaseExportAsync()
     {
-        if (export is not null)
+        if (outcome?.File is { } export)
         {
             await Editor.ReleaseOutputAsync(export.Id);
-            export = null;
         }
+
+        outcome = null;
     }
+
+    private static string DescribeMethod(ExportPlan plan) => plan.Method switch
+    {
+        ExportMethod.StreamCopy when plan.Request.MaximumBytes is { } limit =>
+            $"Keeps the original quality by copying the video and audio. If the copy comes out over {ByteSizes.Format(limit)}, it is re-encoded to fit.",
+        ExportMethod.StreamCopy => "Keeps the original quality by copying the video and audio.",
+        ExportMethod.Encode => "Re-encodes the video with H.264 for exact cut points and copies the audio.",
+        _ when plan.Request.Mode == CutMode.StreamCopy =>
+            $"Re-encoding is needed: a copy would be about {ByteSizes.Format(EstimateCopy(plan))}, over the {ByteSizes.Format(plan.Request.MaximumBytes!.Value)} limit. The video and audio are re-encoded with H.264 and AAC to fit.",
+        _ => $"Re-encodes the video and audio with H.264 and AAC to fit {ByteSizes.Format(plan.Request.MaximumBytes!.Value)}."
+    };
+
+    private static long EstimateCopy(ExportPlan plan) =>
+        plan.Request.Source.SizeBytes is { } size
+            ? (long)(size * (plan.EffectiveRange.DurationMilliseconds / (double)plan.Request.Source.DurationMilliseconds))
+            : 0;
+
+    private static string DescribeSize(ExportPlan plan) => plan switch
+    {
+        { Method: ExportMethod.EncodeToFit, Request.MaximumBytes: { } limit } => string.Create(CultureInfo.InvariantCulture, $"At most {ByteSizes.Format(limit)}; the finished file is checked against the exact limit of {limit:N0} bytes."),
+        { EstimatedBytes: { } estimate } => $"About {ByteSizes.Format(estimate)}.",
+        _ => "The size depends on the footage."
+    };
+
+    private static string DescribeOutcome(ExportOutcome outcome) => outcome switch
+    {
+        { Method: ExportMethod.EncodeToFit, EncodeAttempts: > 1 } => $"It took {outcome.EncodeAttempts} attempts to fit the limit. ",
+        { Method: ExportMethod.EncodeToFit } => "It was re-encoded to fit the limit. ",
+        _ => string.Empty
+    };
 
     private static string DescribeStream(MediaStreamInfo stream) => stream switch
     {
+        { IsAttachedPicture: true } => "cover art",
         { Width: { } width, Height: { } height } => $"{stream.CodecName ?? stream.CodecType} {width}×{height}",
+        { CodecType: "subtitle" } => $"{stream.CodecName ?? "subtitle"} subtitles",
         _ => stream.CodecName ?? stream.CodecType
     };
 
-    private static string FormatBytes(long bytes) => bytes switch
-    {
-        >= 1L << 30 => $"{bytes / (double)(1L << 30):0.00} GiB",
-        >= 1L << 20 => $"{bytes / (double)(1L << 20):0.0} MiB",
-        >= 1L << 10 => $"{bytes / (double)(1L << 10):0} KiB",
-        _ => $"{bytes} bytes"
-    };
-
-    private static string FormatSavings(long originalBytes, long exportBytes) =>
-        exportBytes < originalBytes ? $"{FormatBytes(originalBytes - exportBytes)} smaller" : "no smaller than the original";
+    private static string DescribeSavings(long originalBytes, long exportBytes) =>
+        exportBytes < originalBytes ? $"{ByteSizes.Format(originalBytes - exportBytes)} smaller" : "no smaller than the original";
 
     public async ValueTask DisposeAsync()
     {

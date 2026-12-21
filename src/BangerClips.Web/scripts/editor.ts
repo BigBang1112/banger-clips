@@ -68,6 +68,12 @@ export function seekPreview(video: unknown, milliseconds: unknown): void {
     expectElement(video, HTMLVideoElement, "video").currentTime = expectNumber(milliseconds, "milliseconds") / 1000;
 }
 
+// Blazor leaves an input's value alone when the bound value doesn't change, such as when a trim handle is held back
+// at the other one, so the component puts it back itself.
+export function setInputValue(input: unknown, value: unknown): void {
+    expectElement(input, HTMLInputElement, "input").value = String(expectNumber(value, "value"));
+}
+
 export function describeRuntime(): RuntimeInfo {
     return desktopHost === undefined
         ? runner.describeRuntime()

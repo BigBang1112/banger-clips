@@ -1,0 +1,85 @@
+@using BangerClips.Core
+@using BangerClips.Web.Interop
+@inject EditorModule Editor
+
+@* Two native range inputs on one track: each handle keeps the browser's keyboard support (arrows step one frame,
+   Page Up and Page Down jump, Home and End go to the ends) and its slider semantics for screen readers. *@
+<div class="timeline" style="--start: @Percent(Start); --end: @Percent(End); --kept-from: @Percent(KeptFrom ?? Start)">
+    <div class="timeline-track" aria-hidden="true">
+        <div class="timeline-early"></div>
+        <div class="timeline-kept"></div>
+    </div>
+    <input type="range" class="timeline-handle" aria-label="Start" @ref="startInput"
+           min="0" max="@Duration" step="@Step" value="@Start" aria-valuetext="@Timestamps.Format(Start)"
+           disabled="@Disabled" @oninput="args => MoveStartAsync(args)" />
+    <input type="range" class="timeline-handle" aria-label="End" @ref="endInput"
+           min="0" max="@Duration" step="@Step" value="@End" aria-valuetext="@Timestamps.Format(End)"
+           disabled="@Disabled" @oninput="args => MoveEndAsync(args)" />
+</div>
+
+@code {
+    private ElementReference startInput;
+    private ElementReference endInput;
+
+    [Parameter, EditorRequired]
+    public long Duration { get; set; }
+
+    /// <summary>How far one arrow key press moves a handle: a frame when the frame rate is known.</summary>
+    [Parameter]
+    public long Step { get; set; } = 100;
+
+    [Parameter, EditorRequired]
+    public long Start { get; set; }
+
+    [Parameter, EditorRequired]
+    public long End { get; set; }
+
+    /// <summary>Where the export will really start, when a stream copy has to begin at an earlier keyframe.</summary>
+    [Parameter]
+    public long? KeptFrom { get; set; }
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    [Parameter]
+    public EventCallback<long> StartChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<long> EndChanged { get; set; }
+
+    private async Task MoveStartAsync(ChangeEventArgs args)
+    {
+        if (!long.TryParse(args.Value?.ToString(), out var requested))
+        {
+            return;
+        }
+
+        var start = Math.Clamp(requested, 0, Math.Max(0, End - Step));
+        if (start != requested)
+        {
+            await Editor.SetInputValueAsync(startInput, start);
+        }
+
+        await StartChanged.InvokeAsync(start);
+    }
+
+    private async Task MoveEndAsync(ChangeEventArgs args)
+    {
+        if (!long.TryParse(args.Value?.ToString(), out var requested))
+        {
+            return;
+        }
+
+        // The last step usually falls short of the duration, which isn't a whole number of steps.
+        var end = requested + Step > Duration ? Duration : Math.Max(requested, Start + Step);
+        if (end != requested && end != Duration)
+        {
+            await Editor.SetInputValueAsync(endInput, end);
+        }
+
+        await EndChanged.InvokeAsync(Math.Min(end, Duration));
+    }
+
+    private string Percent(long milliseconds) =>
+        string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{(Duration > 0 ? 100d * milliseconds / Duration : 0):0.###}%");
+}

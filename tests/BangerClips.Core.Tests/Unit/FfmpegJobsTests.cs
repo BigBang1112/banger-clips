@@ -1,5 +1,6 @@
 using BangerClips.Core.Jobs;
 using BangerClips.Core.Tests.Support;
+using TUnit.Assertions.Enums;
 
 namespace BangerClips.Core.Tests.Unit;
 
@@ -23,7 +24,7 @@ public sealed class FfmpegJobsTests
         // Assert
         await Assert.That(job.Tool).IsEqualTo(FfmpegTool.Ffprobe);
         await Assert.That(CommandLine(job)).IsEquivalentTo(
-            ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "<input>", "-o", "<probe.json>"]);
+            ["-v", "error", "-print_format", "json", "-show_format", "-show_streams", "<input>", "-o", "<probe.json>"], CollectionOrdering.Matching);
         await Assert.That(job.TextOutputs).IsEquivalentTo([FfmpegJobs.ProbeOutput]);
         await Assert.That(job.FileOutputs).IsEmpty();
     }
@@ -44,7 +45,7 @@ public sealed class FfmpegJobsTests
             "-hide_banner", "-ss", "1.250", "-i", "<input>", "-t", "2.750",
             "-map", "0:v?", "-map", "0:a?", "-c", "copy", "-map_metadata", "0", "-avoid_negative_ts", "make_zero",
             "-movflags", "+faststart", "<export.mp4>"
-        ]);
+        ], CollectionOrdering.Matching);
         await Assert.That(job.FileOutputs).IsEquivalentTo(["export.mp4"]);
         await Assert.That(job.TextOutputs).IsEmpty();
     }
@@ -95,5 +96,66 @@ public sealed class FfmpegJobsTests
 
         // Assert
         await Assert.That(result.Succeeded).IsEqualTo(expected);
+    }
+
+    [Test]
+    public async Task Keyframes_StartLaterThanTheSearchWindow_ReadsOnlyTheWindowOfTheVideoStream()
+    {
+        // Act
+        var job = FfmpegJobs.Keyframes(sourceStartSeconds: 0.5m, videoStreamIndex: 2, startMilliseconds: 61_250, fromBeginning: false);
+
+        // Assert
+        await Assert.That(job.Tool).IsEqualTo(FfmpegTool.Ffprobe);
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+        [
+            "-v", "error", "-select_streams", "2", "-show_entries", "packet=pts_time,flags",
+            "-read_intervals", "51.75%61.751", "-print_format", "json", "<input>", "-o", "<keyframes.json>"
+        ], CollectionOrdering.Matching);
+        await Assert.That(job.TextOutputs).IsEquivalentTo([FfmpegJobs.KeyframesOutput]);
+    }
+
+    [Test]
+    [Arguments(false, 3_000L, "0%3.001")]
+    [Arguments(true, 61_250L, "0%61.251")]
+    public async Task Keyframes_WindowReachingTheBeginning_StartsAtZero(bool fromBeginning, long start, string interval)
+    {
+        // Act
+        var job = FfmpegJobs.Keyframes(0, 0, start, fromBeginning);
+
+        // Assert
+        await Assert.That(CommandLine(job)).Contains(interval);
+    }
+
+    [Test]
+    public async Task Encode_WithoutLimit_EncodesForQualityAndCopiesAudio()
+    {
+        // Act
+        var job = FfmpegJobs.Encode(new TrimRange(1_500, 3_000), "export.mp4", new EncodeSettings(null, null, null));
+
+        // Assert
+        await Assert.That(job.Tool).IsEqualTo(FfmpegTool.Ffmpeg);
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+        [
+            "-hide_banner", "-ss", "1.500", "-i", "<input>", "-t", "1.500",
+            "-map", "0:V?", "-map", "0:a?", "-c:v", "libx264", "-preset", "faster", "-crf", "18",
+            "-fps_mode", "passthrough", "-c:a", "copy", "-map_metadata", "0",
+            "-movflags", "+faststart", "<export.mp4>"
+        ], CollectionOrdering.Matching);
+    }
+
+    [Test]
+    public async Task Encode_WithBudgetAndThreads_CapsTheVideoAndEncodesAudio()
+    {
+        // Act
+        var job = FfmpegJobs.Encode(new TrimRange(0, 2_000), "export.mkv", new EncodeSettings(500_000, 96_000, 4));
+
+        // Assert
+        await Assert.That(CommandLine(job)).IsEquivalentTo(
+        [
+            "-hide_banner", "-threads", "4", "-ss", "0.000", "-i", "<input>", "-t", "2.000",
+            "-map", "0:V?", "-map", "0:a?", "-c:v", "libx264", "-preset", "faster", "-crf", "18",
+            "-maxrate", "500000", "-bufsize", "500000", "-threads", "4",
+            "-fps_mode", "passthrough", "-c:a", "aac", "-b:a", "96000", "-map_metadata", "0", "<export.mkv>"
+        ], CollectionOrdering.Matching);
     }
 }

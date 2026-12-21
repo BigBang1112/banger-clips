@@ -72,6 +72,8 @@ public sealed class EditorModule(IJSRuntime js) : IAsyncDisposable
     public ValueTask SeekPreviewAsync(ElementReference video, long milliseconds) =>
         CallAsync("seekPreview", video, milliseconds);
 
+    public ValueTask SetInputValueAsync(ElementReference input, long value) => CallAsync("setInputValue", input, value);
+
     public ValueTask<RuntimeInfo> DescribeRuntimeAsync() => CallAsync<RuntimeInfo>("describeRuntime");
 
     public ValueTask<JobOutcome> RunJobAsync(

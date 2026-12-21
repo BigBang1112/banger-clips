@@ -1,6 +1,6 @@
 namespace BangerClips.Core;
 
-public enum RenderMode
+public enum CutMode
 {
     StreamCopy,
     Precise

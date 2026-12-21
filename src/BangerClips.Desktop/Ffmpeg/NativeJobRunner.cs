@@ -18,7 +18,13 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
-        if (!grants.TryGet(inputFileId, out var input))
+        // Exports are read back to verify them, so an input can also be an earlier output.
+        string? inputPath = null;
+        if (grants.TryGet(inputFileId, out var input))
+        {
+            inputPath = input.Path;
+        }
+        else if (!exports.TryGet(inputFileId, out inputPath))
         {
             throw new FileNotFoundException("The file is no longer open.");
         }
@@ -31,7 +37,7 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
         var workDirectory = Directory.CreateTempSubdirectory("bangerclips-job-");
         try
         {
-            var commandLine = NativeCommandLine.Build(job, input.Path, workDirectory.FullName);
+            var commandLine = NativeCommandLine.Build(job, inputPath, workDirectory.FullName);
             var (exitCode, log) = await RunProcessAsync(tools.PathFor(job.Tool), commandLine, progress, cancellationToken);
 
             var textOutputs = new Dictionary<string, string>(StringComparer.Ordinal);
@@ -154,6 +160,12 @@ internal sealed class NativeJobRunner(FfmpegTools tools, FileGrants grants, Expo
         {
             onLine(line);
         }
+    }
+
+    public ValueTask ReleaseOutputAsync(string outputId)
+    {
+        exports.Release(outputId);
+        return ValueTask.CompletedTask;
     }
 
     public void Dispose() => oneJobAtATime.Dispose();
